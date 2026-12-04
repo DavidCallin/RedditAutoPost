@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "puppeteer-core": "^26.0.0"
+  },
+  "name": "files",
+  "version": "1.0.0",
+  "description": "",
+  "main": "connexion-manuelle.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "type": "module"
+}

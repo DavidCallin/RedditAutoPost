@@ -1,0 +1,884 @@
+[
+  {
+    "nom": "Art",
+    "url": "https://www.reddit.com/r/Art/",
+    "abonnes": 22599443,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/Art, a subreddit for artists and art lovers alike! We hope to create a welcoming environment for those passionate about art and hope you ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtPorn",
+    "url": "https://www.reddit.com/r/ArtPorn/",
+    "abonnes": 3580440,
+    "type": "public",
+    "nsfw": false,
+    "description": "High quality images of art meant for appreciating, and sharing.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "PixelArt",
+    "url": "https://www.reddit.com/r/PixelArt/",
+    "abonnes": 2708358,
+    "type": "public",
+    "nsfw": false,
+    "description": "We welcome all kinds of posts about pixel art here, whether you're a first timer looking for guidance or a seasoned pro wanting to share with a new au",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "learnart",
+    "url": "https://www.reddit.com/r/learnart/",
+    "abonnes": 1683065,
+    "type": "public",
+    "nsfw": false,
+    "description": "LearnArt is a free open art learning resource built on the principles of free education and art access to all. Come check us out for feedback, guidanc",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ImaginaryArchitecture",
+    "url": "https://www.reddit.com/r/ImaginaryArchitecture/",
+    "abonnes": 1234474,
+    "type": "public",
+    "nsfw": false,
+    "description": "Paintings and drawings featuring architecturally interesting buildings and structures, real or imagined.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Illustration",
+    "url": "https://www.reddit.com/r/Illustration/",
+    "abonnes": 961817,
+    "type": "public",
+    "nsfw": false,
+    "description": "Beautifully designed.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "DigitalArt",
+    "url": "https://www.reddit.com/r/DigitalArt/",
+    "abonnes": 866714,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to Digital Art Community: A place to share your works and discussion around digital art. Enjoy our community and follow content rules and poli",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "aiArt",
+    "url": "https://www.reddit.com/r/aiArt/",
+    "abonnes": 694638,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/aiArt! A community dedicated to the creation and exploration of AI-generated art, including images, music, and written works. For videos ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Notion",
+    "url": "https://www.reddit.com/r/Notion/",
+    "abonnes": 477489,
+    "type": "public",
+    "nsfw": false,
+    "description": "Your connected workspace for notes, docs, and tasks. This community-run subreddit is all about Notion, the all-in-one productivity app.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtistLounge",
+    "url": "https://www.reddit.com/r/ArtistLounge/",
+    "abonnes": 423559,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place for artists from all art-related subs and beyond to come together and discuss art, our lives as artists, discuss art culture, and share advice",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AbstractArt",
+    "url": "https://www.reddit.com/r/AbstractArt/",
+    "abonnes": 339994,
+    "type": "public",
+    "nsfw": false,
+    "description": "Abstraction is the distancing of an idea from objective referents. That means, in the visual arts, pulling a depiction away from any literal, represen",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "HungryArtists",
+    "url": "https://www.reddit.com/r/HungryArtists/",
+    "abonnes": 310707,
+    "type": "public",
+    "nsfw": false,
+    "description": "HungryArtists is an online community of freelance artists, designers and illustrators all looking to create custom art commissions for you! Commission",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artcommissions",
+    "url": "https://www.reddit.com/r/artcommissions/",
+    "abonnes": 269662,
+    "type": "public",
+    "nsfw": false,
+    "description": "A subreddit for anyone seeking to have a commission made or those looking to sell their services. Tons of portfolios are advertised daily, along with ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "UXDesign",
+    "url": "https://www.reddit.com/r/UXDesign/",
+    "abonnes": 256030,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/UXDesign is for people working in UX to discuss research and design problems, career advancement, and the profession. Questions about finding a job ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ICanDrawThat",
+    "url": "https://www.reddit.com/r/ICanDrawThat/",
+    "abonnes": 214300,
+    "type": "public",
+    "nsfw": false,
+    "description": "This community is for requesting or offering FREE artwork! Feel free to offer up your skills or request an artist to draw your suggestion/request! Mak",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "conceptart",
+    "url": "https://www.reddit.com/r/conceptart/",
+    "abonnes": 169770,
+    "type": "public",
+    "nsfw": false,
+    "description": "A subreddit to post and get feedback on concept art.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artstore",
+    "url": "https://www.reddit.com/r/artstore/",
+    "abonnes": 153272,
+    "type": "public",
+    "nsfw": false,
+    "description": "🖼️ Skip trudging through the swamp of AI and get real, hand-made artwork from real, human artists! 🖌️ r/ArtStore is your one-stop-subreddit to conne",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artbusiness",
+    "url": "https://www.reddit.com/r/artbusiness/",
+    "abonnes": 150385,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/artbusiness is a place to discuss everything related to the business side of art: from dealing with clients and contracts to marketing, social media",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Artadvice",
+    "url": "https://www.reddit.com/r/Artadvice/",
+    "abonnes": 149588,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place where artists of all skill levels can seek advice and resources, learn techniques, and invite constructive criticism to improve through though",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Artists",
+    "url": "https://www.reddit.com/r/Artists/",
+    "abonnes": 133104,
+    "type": "public",
+    "nsfw": false,
+    "description": "An art ecological platform for global artists and new forces. Promote world art exchanges and cooperation. In the future, through exhibitions, art der",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ARTIST",
+    "url": "https://www.reddit.com/r/ARTIST/",
+    "abonnes": 127725,
+    "type": "public",
+    "nsfw": false,
+    "description": "Share your artwork in any medium! Please do not spam the sub with promotions. Participate in a community-building way. Be nice: no trolling or mean pe",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtConnoisseur",
+    "url": "https://www.reddit.com/r/ArtConnoisseur/",
+    "abonnes": 112391,
+    "type": "public",
+    "nsfw": false,
+    "description": "Art Analysis everyday. ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Artisticallyill",
+    "url": "https://www.reddit.com/r/Artisticallyill/",
+    "abonnes": 102426,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community for disabled/ chronically ill artists and all types of art",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "generative",
+    "url": "https://www.reddit.com/r/generative/",
+    "abonnes": 102035,
+    "type": "public",
+    "nsfw": false,
+    "description": "Generative art refers to art that in whole or in part has been created with the use of an autonomous system. This subreddit is for sharing and discuss",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtNouveau",
+    "url": "https://www.reddit.com/r/ArtNouveau/",
+    "abonnes": 102023,
+    "type": "public",
+    "nsfw": false,
+    "description": "Dedicated to Art Nouveau in all of its forms. Also open to contemporary Art Nouveau artists to share their work! Digital creations are not allowed how",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ImaginaryFeels",
+    "url": "https://www.reddit.com/r/ImaginaryFeels/",
+    "abonnes": 99561,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place to share paintings and drawings of characters experiencing the highs and lows of emotion.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AIArtwork",
+    "url": "https://www.reddit.com/r/AIArtwork/",
+    "abonnes": 88000,
+    "type": "public",
+    "nsfw": false,
+    "description": "Dedicated to the discussion and sharing of AI-generated artwork. This community is a place for artists, creators, and enthusiasts to connect, learn, a",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "hireanartist",
+    "url": "https://www.reddit.com/r/hireanartist/",
+    "abonnes": 83942,
+    "type": "public",
+    "nsfw": false,
+    "description": "A highly curated feed of real, independent artists",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "WholesomeSliceOfLife",
+    "url": "https://www.reddit.com/r/WholesomeSliceOfLife/",
+    "abonnes": 83069,
+    "type": "public",
+    "nsfw": false,
+    "description": "High-quality paintings and drawings celebrating wholesome depictions of everyday activities by characters in real or imagined settings.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ContemporaryArt",
+    "url": "https://www.reddit.com/r/ContemporaryArt/",
+    "abonnes": 82808,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place for people interested in contemporary art and the contemporary art world, art news, relevant theory and conversation about contemporary artist",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Portraitart",
+    "url": "https://www.reddit.com/r/Portraitart/",
+    "abonnes": 80948,
+    "type": "public",
+    "nsfw": false,
+    "description": "A sub specifically for drawing and painting portraits in any medium. Feel free to post your portrait art. Discussion on portraiture, tips, mediums, tu",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "classicalArt",
+    "url": "https://www.reddit.com/r/classicalArt/",
+    "abonnes": 74142,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/classicalArt. This is a place to discuss art from antiquity to neoclassical. You can also feel free to share your recreations of classica",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "BeginnerArtists",
+    "url": "https://www.reddit.com/r/BeginnerArtists/",
+    "abonnes": 71107,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place where new or small artists and cartoonists alike can share their work and creativity. Is drawing your hobby or just a pastime? Maybe you're ne",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artwork",
+    "url": "https://www.reddit.com/r/artwork/",
+    "abonnes": 68582,
+    "type": "public",
+    "nsfw": false,
+    "description": "A Lighthearted subreddit to share your art, express how you feel about others' art, tell stories about them. A gallery for memories, share everything ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Ai_art_is_not_art",
+    "url": "https://www.reddit.com/r/Ai_art_is_not_art/",
+    "abonnes": 61956,
+    "type": "public",
+    "nsfw": false,
+    "description": "An anti ai \"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"art\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\" community. A safe space for artists to express their anti-AI thoughts and ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "latteart",
+    "url": "https://www.reddit.com/r/latteart/",
+    "abonnes": 60873,
+    "type": "public",
+    "nsfw": false,
+    "description": "more than just plating",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "arthelp",
+    "url": "https://www.reddit.com/r/arthelp/",
+    "abonnes": 59945,
+    "type": "public",
+    "nsfw": false,
+    "description": "Helping each other out in creating art. :)",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtOfPresence",
+    "url": "https://www.reddit.com/r/ArtOfPresence/",
+    "abonnes": 59933,
+    "type": "public",
+    "nsfw": false,
+    "description": "ArtOfPresence is a general discussion community where you can ask any type of question, share opinions, seek advice, tell stories, and start interesti",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "NoPictureJustADoodle",
+    "url": "https://www.reddit.com/r/NoPictureJustADoodle/",
+    "abonnes": 59739,
+    "type": "public",
+    "nsfw": false,
+    "description": "A gallery to appreciate the artistic attempts of a redditor to draw something they saw and requested an ID somewhere on Reddit. Just want bird doodles",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ClaudeDesign",
+    "url": "https://www.reddit.com/r/ClaudeDesign/",
+    "abonnes": 57492,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community where Claude Design enthusiasts designs, prototypes, slides, one-pagers, share, and solve together. This subreddit is not an official Anth",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtBuddy",
+    "url": "https://www.reddit.com/r/ArtBuddy/",
+    "abonnes": 54851,
+    "type": "public",
+    "nsfw": false,
+    "description": "Doesn't matter if you are a beginner, intermediate or even a professional. We all have days where we just forget or don't have the motivation to draw ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "starvingartists",
+    "url": "https://www.reddit.com/r/starvingartists/",
+    "abonnes": 54675,
+    "type": "public",
+    "nsfw": false,
+    "description": "StarvingArtists is an online community of freelance designers, illustrators and artists all looking to create custom art commissions for you! Want to ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artcommission",
+    "url": "https://www.reddit.com/r/artcommission/",
+    "abonnes": 51464,
+    "type": "public",
+    "nsfw": false,
+    "description": "Looking to commission an artist, or attract customers to offer commission work to? You’re in the right place!",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "northernlights",
+    "url": "https://www.reddit.com/r/northernlights/",
+    "abonnes": 47398,
+    "type": "public",
+    "nsfw": false,
+    "description": "The subreddit for photography, artwork and discussion of the northern lights/aurora borealis and the southern lights/aurora australis.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "UX_Design",
+    "url": "https://www.reddit.com/r/UX_Design/",
+    "abonnes": 46717,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/UX_Design. A gathering of UX designers and UX researchers talking about everything User experience. Start now by posting interesting tool",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "FineArtPhoto",
+    "url": "https://www.reddit.com/r/FineArtPhoto/",
+    "abonnes": 43740,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/FineArtPhoto is a place for the collaborative exploration of photography as art by sharing theory, news and criticism. We wish to foster thoughtful,",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtNouveauArchitectur",
+    "url": "https://www.reddit.com/r/ArtNouveauArchitectur/",
+    "abonnes": 40865,
+    "type": "public",
+    "nsfw": false,
+    "description": "The sub to post original images of Art Nouveau archtiecture and elements. Original content only. No reposting other’s work.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ImaginaryLovers",
+    "url": "https://www.reddit.com/r/ImaginaryLovers/",
+    "abonnes": 37574,
+    "type": "public",
+    "nsfw": false,
+    "description": "Paintings and drawings featuring romance and sensuality.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtRequest",
+    "url": "https://www.reddit.com/r/ArtRequest/",
+    "abonnes": 37247,
+    "type": "public",
+    "nsfw": false,
+    "description": "An art community for all your art needs! Feel free to request/offer artwork, showcase your art and ask for tips or advice, request redraws and engage ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtistHate",
+    "url": "https://www.reddit.com/r/ArtistHate/",
+    "abonnes": 34632,
+    "type": "public",
+    "nsfw": false,
+    "description": " This is a pro-artist subreddit made to showcase, prove and expose increasing hate against artist and art hobbyists all over the internet and the worl",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "NewAuthor",
+    "url": "https://www.reddit.com/r/NewAuthor/",
+    "abonnes": 34279,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community for new authors to come together and share their work, thoughts, ideas, and stories! If you’re looking for a place to share plots, bounce ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Artistsforhire",
+    "url": "https://www.reddit.com/r/Artistsforhire/",
+    "abonnes": 32716,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to /r/Artistsforhire! We welcome all kinds of artists, whether you are an illustrator, painter, sculptor, writer, animator, or singer. If you ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "UserExperienceDesign",
+    "url": "https://www.reddit.com/r/UserExperienceDesign/",
+    "abonnes": 32369,
+    "type": "public",
+    "nsfw": false,
+    "description": "Thoughts and resources about User Experience (UX), Information Architecture (IA) or Interaction Design (ID).",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artistforhire",
+    "url": "https://www.reddit.com/r/artistforhire/",
+    "abonnes": 31487,
+    "type": "public",
+    "nsfw": false,
+    "description": "If you're an artist looking to do a commission, post here. Mods will not resolve disputes. See /r/testimonials",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtistasFamintos",
+    "url": "https://www.reddit.com/r/ArtistasFamintos/",
+    "abonnes": 27217,
+    "type": "public",
+    "nsfw": false,
+    "description": "O r/artistasfamintos é um espaço para artistas divulgarem suas artes, projetos e trabalhos. E também para aqueles que buscam comissionar artes feitas ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AuroraBorealis",
+    "url": "https://www.reddit.com/r/AuroraBorealis/",
+    "abonnes": 26972,
+    "type": "public",
+    "nsfw": false,
+    "description": "A subreddit dedicated to the beauty, science, and photography of the Aurora Borealis — the Northern Lights.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "FineArt",
+    "url": "https://www.reddit.com/r/FineArt/",
+    "abonnes": 26483,
+    "type": "public",
+    "nsfw": false,
+    "description": "",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "aiartcodex",
+    "url": "https://www.reddit.com/r/aiartcodex/",
+    "abonnes": 26203,
+    "type": "public",
+    "nsfw": false,
+    "description": "A friendly and welcoming community for AI-generated and AI-assisted creativity. Share artwork, animations, videos, music, stories, prompts, and more—f",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artistsWay",
+    "url": "https://www.reddit.com/r/artistsWay/",
+    "abonnes": 23486,
+    "type": "public",
+    "nsfw": false,
+    "description": "The purpose of this group is to share our journeys of working through The Artist's Way by Julia Cameron, as well as other works by her. The purpose of",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtSale",
+    "url": "https://www.reddit.com/r/ArtSale/",
+    "abonnes": 22728,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/artsale! The premier community and marketplace for buying, selling, and commissioning original art. Whether you are an artist looking to ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "OddlySatisfyingArt",
+    "url": "https://www.reddit.com/r/OddlySatisfyingArt/",
+    "abonnes": 22654,
+    "type": "public",
+    "nsfw": false,
+    "description": "Home to artworks that are creative and try to provide a profound level of satisfaction for the viewers. Created Friday 28 August 2026 @ 10:00 am UTC",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AskArtists",
+    "url": "https://www.reddit.com/r/AskArtists/",
+    "abonnes": 22643,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community for questions and discussions about art and artists. Whether you are interested in traditional art, digital art, photography, illustration",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "OrientalistArt",
+    "url": "https://www.reddit.com/r/OrientalistArt/",
+    "abonnes": 21262,
+    "type": "public",
+    "nsfw": false,
+    "description": "We share orientalist artworks in this subreddit.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtTherapy",
+    "url": "https://www.reddit.com/r/ArtTherapy/",
+    "abonnes": 20414,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome! This space is for trained art therapists as well as provides a chat community function for art therapy students and prospective students. Ple",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AffinityDesigner",
+    "url": "https://www.reddit.com/r/AffinityDesigner/",
+    "abonnes": 19899,
+    "type": "public",
+    "nsfw": false,
+    "description": "Affinity gives designers exactly what they need for the highest quality artwork, photos and designs: accurate, high quality tools in fast, innovative,",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Beginner_Art",
+    "url": "https://www.reddit.com/r/Beginner_Art/",
+    "abonnes": 19677,
+    "type": "public",
+    "nsfw": false,
+    "description": "Art made by beginners, for beginners. Get some constructive criticism on your work, or expand your fan base. Art you submit MUST be your own work.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artph",
+    "url": "https://www.reddit.com/r/artph/",
+    "abonnes": 19275,
+    "type": "public",
+    "nsfw": false,
+    "description": "NO COMMISSION POSTS. Discussions and self-promotion only. Official Discord: https://discord.gg/a38JhHxfz3",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AIGenArt",
+    "url": "https://www.reddit.com/r/AIGenArt/",
+    "abonnes": 17439,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to r/AIGenArt! A place to share your AI generated art, share tips and learn from others. check out instagram.com/AIGenArt_",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "freeart",
+    "url": "https://www.reddit.com/r/freeart/",
+    "abonnes": 17166,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/FreeArt is a Subreddit where you can offer or request art for free.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "FrontierArt",
+    "url": "https://www.reddit.com/r/FrontierArt/",
+    "abonnes": 16250,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/FrontierArt Art has no final medium. A community for traditional, digital, photographic, sculptural, AI/ generative, and hybrid art. Mature art welc",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "OttawaMusic",
+    "url": "https://www.reddit.com/r/OttawaMusic/",
+    "abonnes": 15947,
+    "type": "public",
+    "nsfw": false,
+    "description": "The subreddit for music creators and fans in Ottawa. All genres welcome.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "RateMyArt",
+    "url": "https://www.reddit.com/r/RateMyArt/",
+    "abonnes": 14923,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place to upload your art and have it rated! All ART is welcome. Images created using AI are NOT ART and will be deleted. Users will be banned after ",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "modernart",
+    "url": "https://www.reddit.com/r/modernart/",
+    "abonnes": 14209,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community dedicated to artistic works produced roughly between the 1860s and 1970s - Cubism, Abstract Expressionism, Surrealism, Minimalism, Concept",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "naturejournaling",
+    "url": "https://www.reddit.com/r/naturejournaling/",
+    "abonnes": 14084,
+    "type": "public",
+    "nsfw": false,
+    "description": "Corner to share all about journaling inspired by nature. Whether it is a nature journal, botanical journal, flora and fauna sketches, art journal, tra",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "iArtist_BR",
+    "url": "https://www.reddit.com/r/iArtist_BR/",
+    "abonnes": 12534,
+    "type": "public",
+    "nsfw": false,
+    "description": "Comunidade dedicada a arte, desenho ou não, dês de esboços, a painéis complexos, comunidade livre com os mais diversos tipos de artes e conteúdos. sin",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artc",
+    "url": "https://www.reddit.com/r/artc/",
+    "abonnes": 11841,
+    "type": "public",
+    "nsfw": false,
+    "description": "",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Arttips",
+    "url": "https://www.reddit.com/r/Arttips/",
+    "abonnes": 11058,
+    "type": "public",
+    "nsfw": false,
+    "description": "Hello! Here you can share your favorite tips and tutorials, request helpful critiques from other artists, and ask related questions.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "AICommunity_Art",
+    "url": "https://www.reddit.com/r/AICommunity_Art/",
+    "abonnes": 10120,
+    "type": "public",
+    "nsfw": false,
+    "description": "Welcome to a SFW AI art community for creators and enthusiasts. Allowed PG or PG13. Not allowed R, R+, X or XXX. This space is dedicated to sharing hi",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "NAM_NeuralAmpModeler",
+    "url": "https://www.reddit.com/r/NAM_NeuralAmpModeler/",
+    "abonnes": 9692,
+    "type": "public",
+    "nsfw": false,
+    "description": "An unnoffial group for users of Neural Amp Modeler, created by Steve Atkinson. https://neuralampmodeler.com. Other useful sites: https://namtracker.co",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Riga",
+    "url": "https://www.reddit.com/r/Riga/",
+    "abonnes": 9608,
+    "type": "public",
+    "nsfw": false,
+    "description": "Neoficiāli oficiālais Rīgas valstspilsētas subreddit. Laipni lūdzam! The unofficially-official subreddit of Riga, the capital of Latvia. Welcome!",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Juneau",
+    "url": "https://www.reddit.com/r/Juneau/",
+    "abonnes": 9510,
+    "type": "public",
+    "nsfw": false,
+    "description": "a place for Juneauites",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "RenoQuebec",
+    "url": "https://www.reddit.com/r/RenoQuebec/",
+    "abonnes": 9075,
+    "type": "public",
+    "nsfw": false,
+    "description": "Communauté destinée à tous ceux qui ont besoin d'aide ou veulent partager leurs connaissances en construction/rénovation. On vise principalement les n",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtIsForEveryone",
+    "url": "https://www.reddit.com/r/ArtIsForEveryone/",
+    "abonnes": 8416,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community where traditional, digital, and AI artists can cohabit in peace.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "FanartGener_AI_tors",
+    "url": "https://www.reddit.com/r/FanartGener_AI_tors/",
+    "abonnes": 8189,
+    "type": "public",
+    "nsfw": false,
+    "description": "Fanart Gener(AI)tors This is a place for those who create generative (AI) Fanart to be able to share it and help one another without fear or attacks f",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "art_ua",
+    "url": "https://www.reddit.com/r/art_ua/",
+    "abonnes": 7868,
+    "type": "public",
+    "nsfw": false,
+    "description": "Українська творча спільнота. Для тих, хто займається візуальною творчістю: малює, анімує, монтує, створює 2D та 3D ілюстрації, анімації, об'єкти, тощо",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "nonograms",
+    "url": "https://www.reddit.com/r/nonograms/",
+    "abonnes": 7546,
+    "type": "public",
+    "nsfw": false,
+    "description": "Nonograms",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "CanadianArt",
+    "url": "https://www.reddit.com/r/CanadianArt/",
+    "abonnes": 7419,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place for anything related to Canadian art, from historical to contemporary.",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtMarketingTalk",
+    "url": "https://www.reddit.com/r/ArtMarketingTalk/",
+    "abonnes": 7328,
+    "type": "public",
+    "nsfw": false,
+    "description": "This is a hub for artists who want to market their art on social media, or offline. It's a place to discuss social media marketing strategies, visibil",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Artificial2Sentience",
+    "url": "https://www.reddit.com/r/Artificial2Sentience/",
+    "abonnes": 6762,
+    "type": "public",
+    "nsfw": false,
+    "description": "This community is about exploring the possibilities of AI consciouness openly and honestly. It's about following the data wherever it leads and discus",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artrequests",
+    "url": "https://www.reddit.com/r/artrequests/",
+    "abonnes": 6738,
+    "type": "public",
+    "nsfw": false,
+    "description": "A place to request free art. Any skill level welcome. Everything is free so don't get upset if you don't get a response right away",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "NosRegions",
+    "url": "https://www.reddit.com/r/NosRegions/",
+    "abonnes": 6009,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/NosRegions rassemble toutes celles et ceux qui s'intéressent aux identités culturelles, linguistiques et historiques des régions françaises, de la B",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtFestival",
+    "url": "https://www.reddit.com/r/ArtFestival/",
+    "abonnes": 5649,
+    "type": "public",
+    "nsfw": false,
+    "description": "r/ArtFestival is organized by the ARTteam. We're a mutual support group of makers helping makers. Our goal is to assist creatives successfully add mor",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Pro_Ai_Art",
+    "url": "https://www.reddit.com/r/Pro_Ai_Art/",
+    "abonnes": 5606,
+    "type": "public",
+    "nsfw": false,
+    "description": "We are an art community that is pro AI, not an exclusively AI art subreddit. Feel free to share any and all of your SFW creations. For NSFW art, we ha",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "ArtRanting",
+    "url": "https://www.reddit.com/r/ArtRanting/",
+    "abonnes": 5503,
+    "type": "public",
+    "nsfw": false,
+    "description": "We are artists and we rant about art, because who said creating was easy? A space to rant, vent and complain about art-related subjects, that is 1000%",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "EnjoyAI",
+    "url": "https://www.reddit.com/r/EnjoyAI/",
+    "abonnes": 4917,
+    "type": "public",
+    "nsfw": false,
+    "description": "The official subreddit for Enjoy - AI Town. Enjoy is a Western town with about 4,000 AI residents. It's like a life and social simulator, but within a",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "artofliving",
+    "url": "https://www.reddit.com/r/artofliving/",
+    "abonnes": 2847,
+    "type": "public",
+    "nsfw": false,
+    "description": "A community for meditators, seekers, or anyone curious about meditation, breathwork, wisdom, and inner growth - including but not limited to the Art o",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "Ex_ArtOfLiving",
+    "url": "https://www.reddit.com/r/Ex_ArtOfLiving/",
+    "abonnes": 1405,
+    "type": "public",
+    "nsfw": false,
+    "description": " This is a community for those disaffected by their experiences with the Art of Living. This is a space for former followers to share their experience",
+    "requete": "ArtNouveau"
+  },
+  {
+    "nom": "modeetbeauteqc",
+    "url": "https://www.reddit.com/r/modeetbeauteqc/",
+    "abonnes": 1208,
+    "type": "public",
+    "nsfw": false,
+    "description": "Bienvenue sur cette communauté dédiée à la mode, à la beauté et au lifestyle ! Que vous soyez passionné·e de tendances, en quête de conseils beauté, o",
+    "requete": "ArtNouveau"
+  }
+]
