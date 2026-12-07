@@ -179,6 +179,7 @@ model Publication {
   updatedAt      DateTime  @updatedAt
 
   logs ExecutionLog[]
+  trackers PostTracker[]
 
   @@index([status])
   @@index([campaignId])
@@ -218,6 +219,22 @@ model Report {
   createdAt      DateTime @default(now())
 
   @@map("reports")
+}
+
+// ─── Post Tracking (Performance) ───────────────────────
+
+model PostTracker {
+  id            String   @id @default(cuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  score         Int      @default(0)
+  upvoteRatio   Float    @default(0)
+  numComments   Int      @default(0)
+  checkType     String   @default("1h") // 1h, 6h, 24h
+  checkedAt     DateTime @default(now())
+
+  @@index([publicationId])
+  @@map("post_trackers")
 }
 
 // ─── Execution Logs ────────────────────────────────────

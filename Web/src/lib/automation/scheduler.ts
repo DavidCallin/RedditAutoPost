@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db';
 import { runCampaign } from './campaign-runner';
+import { checkPostPerformances } from './post-tracker';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let running = false;
@@ -80,9 +81,15 @@ async function checkSchedules(): Promise<void> {
     }
   } catch {
     // DB error — will retry next tick
-  } finally {
-    running = false;
   }
+
+  try {
+    await checkPostPerformances();
+  } catch {
+    // tracking error — will retry next tick
+  }
+
+  running = false;
 }
 
 export function startScheduler(): void {
