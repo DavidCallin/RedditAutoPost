@@ -26,6 +26,7 @@ model User {
   posts         Post[]
   accounts      RedditAccount[]
   logs          ExecutionLog[]
+  watches       SubredditWatch[]
 
   @@index([role])
   @@map("users")
@@ -138,6 +139,7 @@ model Subreddit {
 
   campaigns CampaignSubreddit[]
   publications Publication[]
+  watches      SubredditWatch[]
 
   @@map("subreddits")
 }
@@ -219,6 +221,41 @@ model Report {
   createdAt      DateTime @default(now())
 
   @@map("reports")
+}
+
+// ─── Subreddit Tracking ────────────────────────────────
+
+model SubredditWatch {
+  id          String   @id @default(cuid())
+  subredditId String
+  subreddit   Subreddit @relation(fields: [subredditId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  snapshots SubredditSnapshot[]
+
+  @@unique([subredditId, userId])
+  @@index([userId])
+  @@map("subreddit_watches")
+}
+
+model SubredditSnapshot {
+  id              String   @id @default(cuid())
+  watchId         String
+  watch           SubredditWatch @relation(fields: [watchId], references: [id], onDelete: Cascade)
+  subscribers     Int      @default(0)
+  activeUsers     Int      @default(0)
+  postsLast24h    Int      @default(0)
+  avgScore        Float    @default(0)
+  avgComments     Float    @default(0)
+  topPostingHours String   @default("[]")
+  checkedAt       DateTime @default(now())
+
+  @@index([watchId])
+  @@index([checkedAt])
+  @@map("subreddit_snapshots")
 }
 
 // ─── Post Tracking (Performance) ───────────────────────

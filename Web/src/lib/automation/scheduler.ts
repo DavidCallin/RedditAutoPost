@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { runCampaign } from './campaign-runner';
 import { checkPostPerformances } from './post-tracker';
+import { checkSubredditTracking } from './subreddit-tracker';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let running = false;
@@ -87,6 +88,12 @@ async function checkSchedules(): Promise<void> {
     await checkPostPerformances();
   } catch {
     // tracking error — will retry next tick
+  }
+
+  try {
+    await checkSubredditTracking();
+  } catch {
+    // subreddit tracking error — will retry next tick
   }
 
   running = false;

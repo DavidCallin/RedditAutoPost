@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { auth, signOut } from '@/lib/auth';
 import {
-  LayoutDashboard, Send, Pencil, FileText, Search, Users, Calendar, List, Clock, Settings, Shield, LogOut, UserCircle, BarChart3
+  LayoutDashboard, Send, Pencil, FileText, Search, Users, Calendar, List, Clock, Settings, Shield, LogOut, UserCircle, BarChart3, Radar
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { BrowserManager } from '@/components/BrowserManager';
@@ -14,6 +14,7 @@ const navItems = [
   { href: '/accounts', label: 'Comptes Reddit', icon: Users },
   { href: '/calendar', label: 'Calendrier', icon: Calendar },
   { href: '/queue', label: 'File d\'attente', icon: List },
+  { href: '/tracking', label: 'Tracking', icon: Radar },
   { href: '/performances', label: 'Performances', icon: BarChart3 },
   { href: '/history', label: 'Historique', icon: Clock },
   { href: '/settings', label: 'Paramètres', icon: Settings },
