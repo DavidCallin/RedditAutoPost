@@ -222,6 +222,158 @@ async function main() {
   }
   console.log(`${logs.length} logs d'exécution créés`);
 
+  // ─── Schedules ───
+  await prisma.schedule.create({
+    data: {
+      campaignId: campaigns[4].id,
+      scheduledAt: new Date(now.getTime() + 2 * day),
+      timezone: 'Europe/Paris',
+      status: 'pending',
+    },
+  });
+  await prisma.schedule.create({
+    data: {
+      campaignId: campaigns[0].id,
+      scheduledAt: new Date(now.getTime() - 3 * day),
+      timezone: 'Europe/Paris',
+      status: 'executed',
+      executedAt: new Date(now.getTime() - 3 * day + 60000),
+    },
+  });
+  console.log('Programmations créées');
+
+  // ─── Post Trackers (Performances) ───
+  const publishedPubs = await prisma.publication.findMany({
+    where: { status: 'published', publishedUrl: { not: '' } },
+    select: { id: true, executedAt: true, subredditId: true },
+  });
+
+  let trackerCount = 0;
+  for (const pub of publishedPubs) {
+    const baseTime = pub.executedAt ? pub.executedAt.getTime() : now.getTime() - 2 * day;
+    const baseScore = Math.floor(Math.random() * 30) + 5;
+    const baseComments = Math.floor(Math.random() * 10) + 1;
+    const baseRatio = 0.6 + Math.random() * 0.35;
+
+    // Snapshot à 1h
+    await prisma.postTracker.create({
+      data: {
+        publicationId: pub.id,
+        score: baseScore,
+        upvoteRatio: Math.round(baseRatio * 100) / 100,
+        numComments: baseComments,
+        checkType: '1h',
+        checkedAt: new Date(baseTime + 1 * hour),
+      },
+    });
+
+    // Snapshot à 6h (croissance)
+    const score6h = baseScore + Math.floor(Math.random() * 50) + 10;
+    const comments6h = baseComments + Math.floor(Math.random() * 8) + 2;
+    await prisma.postTracker.create({
+      data: {
+        publicationId: pub.id,
+        score: score6h,
+        upvoteRatio: Math.round((baseRatio + (Math.random() - 0.3) * 0.1) * 100) / 100,
+        numComments: comments6h,
+        checkType: '6h',
+        checkedAt: new Date(baseTime + 6 * hour),
+      },
+    });
+
+    // Snapshot à 24h (maturité)
+    const score24h = score6h + Math.floor(Math.random() * 80) + 5;
+    const comments24h = comments6h + Math.floor(Math.random() * 12) + 1;
+    await prisma.postTracker.create({
+      data: {
+        publicationId: pub.id,
+        score: score24h,
+        upvoteRatio: Math.round((baseRatio + (Math.random() - 0.4) * 0.15) * 100) / 100,
+        numComments: comments24h,
+        checkType: '24h',
+        checkedAt: new Date(baseTime + 24 * hour),
+      },
+    });
+
+    trackerCount += 3;
+  }
+  console.log(`${trackerCount} snapshots de performance créés`);
+
+  // ─── Subreddit Watches + Snapshots (Tracking) ───
+  // Auto-track: tous les subreddits qui ont au moins une publication publiée
+  const publishedSubIds = [...new Set(publishedPubs.map(p => p.subredditId))];
+  // + quelques subreddits supplémentaires pour la veille
+  const extraTrackSubs = ['startups', 'SaaS'];
+  const extraIds = subs.filter(s => extraTrackSubs.includes(s.name)).map(s => s.id);
+  const allTrackIds = [...new Set([...publishedSubIds, ...extraIds])];
+
+  let watchCount = 0;
+  let snapshotCount = 0;
+
+  for (const subId of allTrackIds) {
+    const sub = subs.find(s => s.id === subId);
+    if (!sub) continue;
+    const subName = sub.name;
+
+    const watch = await prisma.subredditWatch.upsert({
+      where: { subredditId_userId: { subredditId: sub.id, userId: user.id } },
+      update: { active: true },
+      create: {
+        subredditId: sub.id,
+        userId: user.id,
+        active: true,
+      },
+    });
+    watchCount++;
+
+    // Générer 7 jours de snapshots (toutes les 6h = 28 snapshots)
+    const baseSubs = sub.subscribers || (Math.floor(Math.random() * 300000) + 50000);
+    const dailyGrowth = Math.floor(baseSubs * 0.0005); // ~0.05% / jour
+    const baseActive = Math.floor(baseSubs * 0.003);
+
+    for (let d = 6; d >= 0; d--) {
+      for (let h = 0; h < 4; h++) {
+        const snapshotTime = new Date(now.getTime() - d * day + h * 6 * hour);
+        const dayOffset = 7 - d;
+
+        const subscribers = baseSubs + dailyGrowth * dayOffset + Math.floor(Math.random() * 100) - 50;
+        const hourOfDay = snapshotTime.getHours();
+        const activityMultiplier = hourOfDay >= 9 && hourOfDay <= 21 ? 1.5 : 0.6;
+        const activeUsers = Math.floor(baseActive * activityMultiplier * (0.8 + Math.random() * 0.4));
+
+        const postsLast24h = Math.floor(20 + Math.random() * 80);
+        const avgScore = Math.round((5 + Math.random() * 50) * 10) / 10;
+        const avgComments = Math.round((2 + Math.random() * 20) * 10) / 10;
+
+        // Top posting hours varient selon le subreddit
+        const peakBase = subName === 'webdev' ? 14 : subName === 'reactjs' ? 15 : subName === 'startups' ? 10 : 13;
+        const topHours = [peakBase, peakBase + 1, peakBase + 2, peakBase - 2, peakBase + 4].map(h => ((h % 24) + 24) % 24);
+
+        await prisma.subredditSnapshot.create({
+          data: {
+            watchId: watch.id,
+            subscribers,
+            activeUsers,
+            postsLast24h,
+            avgScore,
+            avgComments,
+            topPostingHours: JSON.stringify(topHours),
+            checkedAt: snapshotTime,
+          },
+        });
+        snapshotCount++;
+      }
+    }
+
+    // Mettre à jour le subreddit avec les dernières stats
+    const latestSubs = baseSubs + dailyGrowth * 7;
+    await prisma.subreddit.update({
+      where: { id: sub.id },
+      data: { subscribers: latestSubs, lastChecked: now },
+    });
+  }
+  console.log(`${watchCount} subreddits suivis, ${snapshotCount} snapshots de tracking créés`);
+
   // ─── Settings ───
   const settings = [
     { key: 'chrome.path', value: '/usr/bin/google-chrome' },

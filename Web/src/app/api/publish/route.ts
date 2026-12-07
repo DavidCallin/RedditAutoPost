@@ -73,6 +73,26 @@ export async function POST(req: Request) {
       },
     });
 
+    if (result.success) {
+      try {
+        const existing = await prisma.subredditWatch.findUnique({
+          where: { subredditId_userId: { subredditId: dbSubreddit.id, userId: session.user.id } },
+        });
+        if (!existing) {
+          await prisma.subredditWatch.create({
+            data: { subredditId: dbSubreddit.id, userId: session.user.id, active: true },
+          });
+        } else if (!existing.active) {
+          await prisma.subredditWatch.update({
+            where: { id: existing.id },
+            data: { active: true },
+          });
+        }
+      } catch {
+        // non-blocking
+      }
+    }
+
     return NextResponse.json({
       success: result.success,
       publishedUrl: result.publishedUrl,

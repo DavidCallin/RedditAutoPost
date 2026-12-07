@@ -268,8 +268,28 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         },
       });
 
-      if (result.success) succeeded++;
-      else failedCount++;
+      if (result.success) {
+        succeeded++;
+        try {
+          const existing = await prisma.subredditWatch.findUnique({
+            where: { subredditId_userId: { subredditId: cs.subredditId, userId } },
+          });
+          if (!existing) {
+            await prisma.subredditWatch.create({
+              data: { subredditId: cs.subredditId, userId, active: true },
+            });
+          } else if (!existing.active) {
+            await prisma.subredditWatch.update({
+              where: { id: existing.id },
+              data: { active: true },
+            });
+          }
+        } catch {
+          // non-blocking — tracking will be created on next attempt
+        }
+      } else {
+        failedCount++;
+      }
 
       const delayMinSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMin' } });
       const delayMaxSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMax' } });
