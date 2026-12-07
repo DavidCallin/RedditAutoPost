@@ -1,0 +1,252 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Auth & Users ──────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  passwordHash  String
+  role          String    @default("user") // superadmin | admin | user
+  image         String?
+  active        Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  sessions      Session[]
+  campaigns     Campaign[]
+  posts         Post[]
+  accounts      RedditAccount[]
+  logs          ExecutionLog[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+// ─── Reddit Accounts ───────────────────────────────────
+
+model RedditAccount {
+  id            String    @id @default(cuid())
+  username      String
+  profilePath   String    @default("")
+  status        String    @default("disconnected")
+  lastConnected DateTime?
+  lastUsed      DateTime?
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  campaigns     Campaign[]
+  posts         Post[]
+  publications  Publication[]
+
+  @@unique([username, userId])
+  @@map("reddit_accounts")
+}
+
+// ─── Campaigns ─────────────────────────────────────────
+
+model Campaign {
+  id          String    @id @default(cuid())
+  name        String
+  description String    @default("")
+  accountId   String?
+  account     RedditAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      String    @default("draft")
+  keywords    String    @default("")
+  title       String    @default("")
+  content     String    @default("")
+  url         String    @default("")
+  targetCount Int       @default(3)
+  mode        String    @default("manual")
+  scheduledAt DateTime?
+  timezone    String    @default("UTC")
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  posts       Post[]
+  subreddits  CampaignSubreddit[]
+  publications Publication[]
+  schedules   Schedule[]
+  reports     Report[]
+  logs        ExecutionLog[]
+
+  @@index([status])
+  @@index([userId])
+  @@map("campaigns")
+}
+
+// ─── Posts ──────────────────────────────────────────────
+
+model Post {
+  id         String    @id @default(cuid())
+  name       String
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  accountId  String?
+  account    RedditAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String    @default("")
+  content    String    @default("")
+  url        String    @default("")
+  type       String    @default("text")
+  isDraft    Boolean   @default(true)
+  isTemplate Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  publications Publication[]
+
+  @@index([userId])
+  @@map("posts")
+}
+
+// ─── Subreddits ────────────────────────────────────────
+
+model Subreddit {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  subscribers   Int?
+  postType      String    @default("any")
+  rules         String    @default("{}")
+  accessibility String    @default("public")
+  lastChecked   DateTime?
+  createdAt     DateTime  @default(now())
+
+  campaigns CampaignSubreddit[]
+  publications Publication[]
+
+  @@map("subreddits")
+}
+
+model CampaignSubreddit {
+  id              String    @id @default(cuid())
+  campaignId      String
+  campaign        Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  subredditId     String
+  subreddit       Subreddit @relation(fields: [subredditId], references: [id], onDelete: Cascade)
+  selected        Boolean   @default(false)
+  validated       Boolean   @default(false)
+  exclusionReason String    @default("")
+
+  @@unique([campaignId, subredditId])
+  @@map("campaign_subreddits")
+}
+
+// ─── Publications ──────────────────────────────────────
+
+model Publication {
+  id             String    @id @default(cuid())
+  campaignId     String
+  campaign       Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  postId         String
+  post           Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  subredditId    String
+  subreddit      Subreddit @relation(fields: [subredditId], references: [id], onDelete: Cascade)
+  accountId      String
+  account        RedditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  status         String    @default("pending")
+  publishedUrl   String    @default("")
+  error          String    @default("")
+  screenshotPath String    @default("")
+  operationId    String    @unique
+  scheduledAt    DateTime?
+  executedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  logs ExecutionLog[]
+
+  @@index([status])
+  @@index([campaignId])
+  @@map("publications")
+}
+
+// ─── Schedules ─────────────────────────────────────────
+
+model Schedule {
+  id          String    @id @default(cuid())
+  campaignId  String
+  campaign    Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  scheduledAt DateTime
+  timezone    String    @default("UTC")
+  status      String    @default("pending")
+  executedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, scheduledAt])
+  @@map("schedules")
+}
+
+// ─── Reports ───────────────────────────────────────────
+
+model Report {
+  id             String   @id @default(cuid())
+  campaignId     String
+  campaign       Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  totalSearched  Int      @default(0)
+  totalSelected  Int      @default(0)
+  totalSucceeded Int      @default(0)
+  totalFailed    Int      @default(0)
+  totalSkipped   Int      @default(0)
+  duration       Int      @default(0)
+  error          String   @default("")
+  filePath       String   @default("")
+  createdAt      DateTime @default(now())
+
+  @@map("reports")
+}
+
+// ─── Execution Logs ────────────────────────────────────
+
+model ExecutionLog {
+  id            String       @id @default(cuid())
+  campaignId    String?
+  campaign      Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  publicationId String?
+  publication   Publication? @relation(fields: [publicationId], references: [id], onDelete: SetNull)
+  userId        String?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  level         String       @default("info")
+  event         String       @default("")
+  message       String       @default("")
+  metadata      String       @default("{}")
+  createdAt     DateTime     @default(now())
+
+  @@index([campaignId])
+  @@index([createdAt])
+  @@map("execution_logs")
+}
+
+// ─── App Settings ──────────────────────────────────────
+
+model Setting {
+  key       String   @id
+  value     String   @default("")
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}

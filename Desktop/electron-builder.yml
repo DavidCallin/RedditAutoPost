@@ -1,0 +1,29 @@
+appId: com.reddit-post-assistant.app
+productName: Reddit Post Assistant
+directories:
+  output: out
+  buildResources: resources
+files:
+  - dist/**/*
+  - node_modules/**/*
+  - package.json
+extraResources:
+  - from: prisma/
+    to: prisma/
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  icon: resources/icons
+win:
+  target:
+    - nsis
+  icon: resources/icons/icon.ico
+mac:
+  target:
+    - dmg
+  category: public.app-category.utilities
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

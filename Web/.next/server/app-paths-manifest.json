@@ -1,0 +1,10 @@
+{
+  "/api/browsers/route": "app/api/browsers/route.js",
+  "/api/admin/users/route": "app/api/admin/users/route.js",
+  "/(dashboard)/campaigns/page": "app/(dashboard)/campaigns/page.js",
+  "/(dashboard)/campaigns/new/page": "app/(dashboard)/campaigns/new/page.js",
+  "/(dashboard)/history/page": "app/(dashboard)/history/page.js",
+  "/(dashboard)/settings/page": "app/(dashboard)/settings/page.js",
+  "/(dashboard)/admin/users/page": "app/(dashboard)/admin/users/page.js",
+  "/(dashboard)/admin/settings/page": "app/(dashboard)/admin/settings/page.js"
+}

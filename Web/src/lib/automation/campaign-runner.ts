@@ -1,0 +1,327 @@
+import { type Browser, type Page } from 'puppeteer-core';
+import { launchBrowser } from './browser';
+import { registerBrowser } from './browser-registry';
+import { prisma } from '@/lib/db';
+
+type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed';
+
+const activeCampaigns = new Map<string, { cancel: boolean }>();
+
+export function isCampaignRunning(campaignId: string): boolean {
+  return activeCampaigns.has(campaignId);
+}
+
+export function cancelCampaign(campaignId: string): void {
+  const state = activeCampaigns.get(campaignId);
+  if (state) state.cancel = true;
+}
+
+export async function getCampaignProgress(campaignId: string) {
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    select: { status: true, name: true },
+  });
+  const total = await prisma.publication.count({ where: { campaignId } });
+  const succeeded = await prisma.publication.count({ where: { campaignId, status: 'published' } });
+  const failed = await prisma.publication.count({ where: { campaignId, status: 'failed' } });
+  const completed = succeeded + failed;
+  const running = isCampaignRunning(campaignId);
+
+  const currentLog = await prisma.executionLog.findFirst({
+    where: { campaignId, event: 'publication:start' },
+    orderBy: { createdAt: 'desc' },
+  });
+  const current = currentLog?.message?.match(/r\/(\S+)/)?.[1] || null;
+
+  return { status: campaign?.status || 'unknown', name: campaign?.name, total, completed, succeeded, failed, current, running };
+}
+
+async function delay(min: number, max: number): Promise<void> {
+  const ms = Math.floor(Math.random() * (max - min + 1)) + min;
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+const SEL_TITRE = 'pierce/textarea[name="title"]';
+const SEL_CORPS = 'pierce/div[contenteditable="true"]';
+const SEL_LIEN = [
+  'pierce/textarea[name="link"]',
+  'pierce/input[name="link"]',
+  'pierce/textarea[placeholder*="Link" i]',
+  'pierce/input[placeholder*="Link" i]',
+  'pierce/textarea[placeholder*="Lien" i]',
+  'pierce/input[placeholder*="Lien" i]',
+  'pierce/input[type="url"]',
+];
+
+async function premierVisible(page: Page, selecteurs: string | string[], timeout = 20000) {
+  const liste = Array.isArray(selecteurs) ? selecteurs : [selecteurs];
+  const debut = Date.now();
+  while (Date.now() - debut < timeout) {
+    for (const selecteur of liste) {
+      for (const el of await page.$$(selecteur)) {
+        const box = await el.boundingBox();
+        if (box && box.width > 0 && box.height > 0) return el;
+      }
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  throw new Error(`Aucun élément visible pour : ${liste.join(' | ')}`);
+}
+
+async function saisir(page: Page, selecteurs: string | string[], texte: string, delai: number, timeout: number) {
+  const champ = await premierVisible(page, selecteurs, timeout);
+  await champ.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }));
+  await champ.focus();
+  await page.keyboard.type(texte, { delay: delai });
+}
+
+async function trouverBoutonPublier(page: Page, timeout = 20000) {
+  const debut = Date.now();
+  while (Date.now() - debut < timeout) {
+    for (const b of await page.$$('pierce/button')) {
+      const box = await b.boundingBox();
+      if (!box || box.width === 0 || box.height === 0) continue;
+      const texte = (await b.evaluate(el => (el as HTMLElement).innerText || el.textContent || '')).trim().toLowerCase();
+      if (/^(publier|post|poster)$/.test(texte)) return b;
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return null;
+}
+
+export async function postToSubreddit(
+  page: Page,
+  subredditName: string,
+  title: string,
+  content: string,
+  url: string,
+  type: string
+): Promise<{ success: boolean; publishedUrl: string; error: string }> {
+  try {
+    const submitType = type === 'link' && url ? 'LINK' : 'TEXT';
+    const submitUrl = `https://www.reddit.com/r/${subredditName}/submit?type=${submitType}`;
+    await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await delay(2000, 4000);
+
+    await saisir(page, SEL_TITRE, title, 20, 30000);
+    await delay(500, 1000);
+
+    if (submitType === 'LINK' && url) {
+      await saisir(page, SEL_LIEN, url, 10, 20000);
+    } else if (content) {
+      await saisir(page, SEL_CORPS, content, 10, 20000);
+    }
+
+    await delay(1000, 2000);
+
+    const bouton = await trouverBoutonPublier(page);
+    if (!bouton) throw new Error('Bouton Publier introuvable');
+
+    const debut = Date.now();
+    while (await bouton.evaluate(b => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true')) {
+      if (Date.now() - debut > 10000) {
+        throw new Error('Bouton Publier désactivé (flair, règle ou champ manquant ?)');
+      }
+      await new Promise(r => setTimeout(r, 500));
+    }
+
+    await new Promise(r => setTimeout(r, 1000));
+    await bouton.evaluate(b => (b as HTMLElement).scrollIntoView({ block: 'center' }));
+    await bouton.evaluate(b => (b as HTMLElement).click());
+
+    try {
+      await page.waitForFunction(
+        (sub) => {
+          const url = location.pathname;
+          if (url.includes('/comments/')) return true;
+          if (!url.includes('/submit') && url.includes(`/r/${sub}`)) return true;
+          return false;
+        },
+        { timeout: 30000 },
+        subredditName,
+      );
+    } catch {
+      const pageError = await page.evaluate(() => {
+        const el = document.querySelector('[class*="error"], [class*="Error"]');
+        return el?.textContent?.trim() || null;
+      });
+      const bodyText = await page.evaluate(() => document.body.innerText || '');
+      if (bodyText.includes('limite de taux') || bodyText.includes('rate limit')) {
+        throw new Error('Rate limit Reddit — trop de publications trop rapides, réessayez plus tard');
+      }
+      throw new Error(pageError || 'Page du post non atteinte après le clic (message d\'erreur, flair ou vérification affichés ?)');
+    }
+
+    await new Promise(r => setTimeout(r, 2000));
+
+    let publishedUrl = page.url();
+    if (!publishedUrl.includes('/comments/')) {
+      const postUrl = await page.evaluate(() => {
+        const link = document.querySelector('a[href*="/comments/"]') as HTMLAnchorElement | null;
+        return link?.href || null;
+      });
+      if (postUrl) publishedUrl = postUrl;
+    }
+
+    return {
+      success: true,
+      publishedUrl,
+      error: '',
+    };
+  } catch (err) {
+    return { success: false, publishedUrl: '', error: String(err) };
+  }
+}
+
+export async function runCampaign(campaignId: string, userId: string): Promise<void> {
+  if (activeCampaigns.has(campaignId)) throw new Error('Campagne déjà en cours');
+
+  const state = { cancel: false };
+  activeCampaigns.set(campaignId, state);
+
+  let browser: Browser | null = null;
+
+  try {
+    const campaign = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      include: {
+        account: true,
+        subreddits: { where: { selected: true }, include: { subreddit: true } },
+      },
+    });
+
+    if (!campaign) throw new Error('Campagne introuvable');
+    if (!campaign.account) throw new Error('Aucun compte Reddit associé');
+    if (campaign.subreddits.length === 0) throw new Error('Aucun subreddit sélectionné');
+
+    await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'running' } });
+
+    browser = await launchBrowser(campaign.account.username);
+    registerBrowser(browser, {
+      username: campaign.account.username,
+      purpose: 'campaign',
+      headless: !!(await prisma.setting.findUnique({ where: { key: 'chrome.headless' } }))?.value?.includes('true'),
+      campaignName: campaign.name,
+    });
+    const page = await browser.newPage();
+
+    await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await delay(1000, 2000);
+
+    let succeeded = 0;
+    let failedCount = 0;
+
+    for (const cs of campaign.subreddits) {
+      if (state.cancel) break;
+
+      const publication = await prisma.publication.create({
+        data: {
+          campaignId,
+          postId: (await prisma.post.findFirst({ where: { campaignId } }))?.id || '',
+          subredditId: cs.subredditId,
+          accountId: campaign.account!.id,
+          status: 'running',
+          operationId: `${campaignId}-${cs.subredditId}-${Date.now()}`,
+        },
+      });
+
+      await prisma.executionLog.create({
+        data: {
+          campaignId,
+          userId,
+          publicationId: publication.id,
+          level: 'info',
+          event: 'publication:start',
+          message: `Publication sur r/${cs.subreddit.name}...`,
+        },
+      });
+
+      const result = await postToSubreddit(
+        page,
+        cs.subreddit.name,
+        campaign.title,
+        campaign.content,
+        campaign.url,
+        'text'
+      );
+
+      await prisma.publication.update({
+        where: { id: publication.id },
+        data: {
+          status: result.success ? 'published' : 'failed',
+          publishedUrl: result.publishedUrl,
+          error: result.error,
+          executedAt: new Date(),
+        },
+      });
+
+      await prisma.executionLog.create({
+        data: {
+          campaignId,
+          userId,
+          publicationId: publication.id,
+          level: result.success ? 'info' : 'error',
+          event: result.success ? 'publication:success' : 'publication:failed',
+          message: result.success
+            ? `Publié sur r/${cs.subreddit.name}`
+            : `Échec sur r/${cs.subreddit.name}: ${result.error}`,
+        },
+      });
+
+      if (result.success) succeeded++;
+      else failedCount++;
+
+      const delayMinSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMin' } });
+      const delayMaxSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMax' } });
+      const delayMin = parseInt(delayMinSetting?.value || '2000');
+      const delayMax = parseInt(delayMaxSetting?.value || '5000');
+      await delay(delayMin, delayMax);
+    }
+
+    const finalStatus: CampaignStatus = state.cancel
+      ? 'completed_with_errors'
+      : failedCount === 0
+        ? 'completed'
+        : succeeded === 0
+          ? 'failed'
+          : 'completed_with_errors';
+
+    await prisma.campaign.update({ where: { id: campaignId }, data: { status: finalStatus } });
+
+    await prisma.report.create({
+      data: {
+        campaignId,
+        totalSearched: campaign.subreddits.length,
+        totalSelected: campaign.subreddits.length,
+        totalSucceeded: succeeded,
+        totalFailed: failedCount,
+        totalSkipped: state.cancel ? campaign.subreddits.length - succeeded - failedCount : 0,
+      },
+    });
+  } catch (err) {
+    await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'failed' } });
+    await prisma.executionLog.create({
+      data: {
+        campaignId,
+        userId,
+        level: 'error',
+        event: 'campaign:error',
+        message: `Erreur campagne: ${String(err)}`,
+      },
+    });
+    await prisma.report.create({
+      data: {
+        campaignId,
+        totalSearched: 0,
+        totalSelected: 0,
+        totalSucceeded: 0,
+        totalFailed: 0,
+        totalSkipped: 0,
+        error: String(err),
+      },
+    });
+  } finally {
+    await browser?.close();
+    activeCampaigns.delete(campaignId);
+  }
+}

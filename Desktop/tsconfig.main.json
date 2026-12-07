@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "outDir": "dist/main",
+    "rootDir": "src",
+    "jsx": "react-jsx",
+    "declaration": false,
+    "sourceMap": true
+  },
+  "include": [
+    "src/main/**/*",
+    "src/shared/**/*",
+    "src/preload/**/*",
+    "src/backend/**/*",
+    "src/automation/**/*",
+    "src/worker/**/*"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "outDir": "dist/preload",
+    "rootDir": "src/preload",
+    "declaration": false,
+    "sourceMap": true,
+    "esModuleInterop": true
+  },
+  "include": ["src/preload/**/*"]
+}
