@@ -186,9 +186,10 @@ export async function checkRedditSession(username: string): Promise<boolean> {
     if (existing) {
       browser = existing.browser;
     } else {
-      // Lancer en mode visible pour accéder aux mêmes cookies
-      browser = await launchBrowser(username, { headless: false });
-      registerBrowser(browser, { username, purpose: 'check', headless: false });
+      const headlessSetting = await getSetting('chrome.headless');
+      const useHeadless = headlessSetting === 'true';
+      browser = await launchBrowser(username, { headless: useHeadless });
+      registerBrowser(browser, { username, purpose: 'check', headless: useHeadless });
       shouldClose = true;
     }
 
