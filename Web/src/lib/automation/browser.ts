@@ -64,29 +64,107 @@ export async function launchBrowser(username: string, options?: { headless?: boo
   });
 }
 
-export async function openBrowserForLogin(username: string): Promise<string> {
-  // Connexion = toujours visible, même si headless est activé dans les paramètres
-  const browser = await launchBrowser(username, { headless: false });
+export async function openBrowserForLogin(username: string, password?: string): Promise<string> {
+  const headless = !!password;
+  const browser = await launchBrowser(username, { headless });
   const browserId = registerBrowser(browser, {
     username,
     purpose: 'login',
-    headless: false,
+    headless,
   });
 
   const pages = await browser.pages();
   const page = pages[0] || await browser.newPage();
-  await page.goto('https://www.reddit.com/login', { waitUntil: 'domcontentloaded' });
+  await page.goto('https://www.reddit.com/login', { waitUntil: 'domcontentloaded', timeout: 30000 });
 
   await prisma.redditAccount.updateMany({
     where: { username },
     data: { profilePath: getProfileDir(username) },
   });
 
-  browser.on('disconnected', async () => {
-    await checkRedditSession(username);
-  });
+  if (password) {
+    const success = await autoLogin(page, username, password);
+    await page.close();
+    if (success) {
+      await checkRedditSession(username);
+      await browser.close();
+    } else {
+      await browser.close();
+      throw new Error('Connexion automatique échouée — vérifiez les identifiants ou le CAPTCHA');
+    }
+  } else {
+    browser.on('disconnected', async () => {
+      await checkRedditSession(username);
+    });
+  }
 
   return browserId;
+}
+
+async function firstVisible(page: Page, selectors: string[], timeout = 20000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    for (const sel of selectors) {
+      for (const el of await page.$$(sel)) {
+        const box = await el.boundingBox();
+        if (box && box.width > 0 && box.height > 0) return el;
+      }
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return null;
+}
+
+async function autoLogin(page: Page, username: string, password: string): Promise<boolean> {
+  try {
+    await new Promise(r => setTimeout(r, 2000));
+
+    const userField = await firstVisible(page, [
+      'pierce/input#login-username',
+      'pierce/input[name="username"]',
+      'pierce/input#loginUsername',
+    ], 15000);
+    if (!userField) throw new Error('Champ username introuvable');
+    await userField.click({ count: 3 });
+    await userField.type(username, { delay: 30 });
+    await new Promise(r => setTimeout(r, 500));
+
+    const passField = await firstVisible(page, [
+      'pierce/input#login-password',
+      'pierce/input[name="password"]',
+      'pierce/input#loginPassword',
+    ], 15000);
+    if (!passField) throw new Error('Champ password introuvable');
+    await passField.click({ count: 3 });
+    await passField.type(password, { delay: 30 });
+    await new Promise(r => setTimeout(r, 1000));
+
+    const loginBtn = await findLoginButton(page, 10000);
+    if (!loginBtn) throw new Error('Bouton de connexion introuvable');
+    await loginBtn.click();
+
+    await page.waitForFunction(
+      () => !location.pathname.includes('/login'),
+      { timeout: 30000 }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function findLoginButton(page: Page, timeout = 10000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    for (const b of await page.$$('pierce/button')) {
+      const box = await b.boundingBox();
+      if (!box || box.width === 0 || box.height === 0) continue;
+      const text = await b.evaluate(el => ((el as HTMLElement).innerText || el.textContent || '').trim().toLowerCase());
+      if (/^(se\s+connecter|log\s*in|sign\s*in)$/.test(text)) return b;
+    }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  return null;
 }
 
 export async function checkRedditSession(username: string): Promise<boolean> {

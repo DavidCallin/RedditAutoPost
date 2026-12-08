@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Trash2, Globe, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Globe, RefreshCw, LogIn } from 'lucide-react';
 
 type Account = {
   id: string;
@@ -17,6 +17,7 @@ type Account = {
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [isPending, startTransition] = useTransition();
   const [actionMsg, setActionMsg] = useState('');
 
@@ -58,6 +59,29 @@ export default function AccountsPage() {
         setTimeout(() => { load(); setActionMsg(''); }, 3000);
       } catch {
         setActionMsg('Erreur de connexion');
+      }
+    });
+  }
+
+  async function handleAutoConnect(id: string) {
+    const account = accounts.find(a => a.id === id);
+    if (!account) return;
+    const pwd = prompt(`Mot de passe Reddit pour u/${account.username} :\n(utilisé une seule fois pour la connexion, jamais enregistré)`);
+    if (!pwd) return;
+    setActionMsg('Connexion automatique en cours...');
+    startTransition(async () => {
+      try {
+        const res = await fetch(`/api/accounts/${id}/connect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pwd }),
+        });
+        const data = await res.json();
+        setActionMsg(data.message || data.error || 'Erreur');
+        await load();
+        setTimeout(() => setActionMsg(''), 5000);
+      } catch {
+        setActionMsg('Erreur de connexion automatique');
       }
     });
   }
@@ -111,10 +135,9 @@ export default function AccountsPage() {
         </CardContent>
       </Card>
 
-      <div className="text-sm text-muted-foreground bg-muted rounded-md p-4">
-        <strong>Connexion manuelle :</strong> cliquez sur « Ouvrir le navigateur », connectez-vous à Reddit
-        dans la fenêtre Chrome qui s'ouvre, puis fermez-la. La session est conservée dans le profil.
-        Les mots de passe ne sont jamais enregistrés.
+      <div className="text-sm text-muted-foreground bg-muted rounded-md p-4 space-y-1">
+        <p><strong>Connexion auto :</strong> entrez le mot de passe Reddit quand demandé — il est utilisé une seule fois pour la connexion et jamais enregistré. La session est conservée dans le profil Chrome.</p>
+        <p><strong>Navigateur :</strong> ouvre Chrome visible pour connexion manuelle (uniquement en local, pas sur un serveur).</p>
       </div>
 
       {accounts.length === 0 ? (
@@ -142,13 +165,17 @@ export default function AccountsPage() {
                   </div>
                 </div>
                 <div className="flex gap-2 flex-wrap">
-                  <Button variant="outline" size="sm" onClick={() => handleConnect(a.id)} disabled={isPending}>
+                  <Button variant="outline" size="sm" onClick={() => handleAutoConnect(a.id)} disabled={isPending}>
+                    <LogIn className="h-3 w-3 mr-1" />
+                    Connexion auto
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => handleConnect(a.id)} disabled={isPending}>
                     <Globe className="h-3 w-3 mr-1" />
-                    Ouvrir le navigateur
+                    Navigateur
                   </Button>
                   <Button variant="outline" size="sm" onClick={() => handleCheck(a.id)} disabled={isPending}>
                     <RefreshCw className="h-3 w-3 mr-1" />
-                    Vérifier la session
+                    Vérifier
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => handleDelete(a.id)}>
                     <Trash2 className="h-3 w-3 mr-1 text-destructive" />
