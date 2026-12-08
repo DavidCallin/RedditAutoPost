@@ -65,7 +65,8 @@ export async function launchBrowser(username: string, options?: { headless?: boo
 }
 
 export async function openBrowserForLogin(username: string, password?: string): Promise<string> {
-  const headless = !!password;
+  const headlessSetting = await getSetting('chrome.headless');
+  const headless = password ? (headlessSetting === 'true') : false;
   const browser = await launchBrowser(username, { headless });
   const browserId = registerBrowser(browser, {
     username,
@@ -172,31 +173,90 @@ export async function checkRedditSession(username: string): Promise<boolean> {
   let browser: Browser | null = null;
   let shouldClose = false;
 
+  // Nettoyer les fichiers de verrouillage Chrome
+  const profileDir = getProfileDir(username);
+  for (const lockFile of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    const p = path.join(profileDir, lockFile);
+    if (fs.existsSync(p)) {
+      try { fs.unlinkSync(p); } catch { /* ignore */ }
+    }
+  }
+
   try {
     if (existing) {
-      // Réutiliser le navigateur déjà ouvert (le profil est verrouillé)
       browser = existing.browser;
     } else {
-      // Pas de navigateur ouvert — on peut lancer un headless
-      browser = await launchBrowser(username, { headless: true });
-      registerBrowser(browser, { username, purpose: 'check', headless: true });
+      // Lancer en mode visible pour accéder aux mêmes cookies
+      browser = await launchBrowser(username, { headless: false });
+      registerBrowser(browser, { username, purpose: 'check', headless: false });
       shouldClose = true;
     }
 
     const page = await browser.newPage();
-    await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+    console.log(`[check] Profil utilisé : ${getProfileDir(username)}`);
+    await page.goto('https://www.reddit.com/', { waitUntil: 'networkidle2', timeout: 25000 });
+    await new Promise(r => setTimeout(r, 3000));
+    console.log(`[check] URL après chargement : ${page.url()}`);
 
-    // Vérification fiable via l'API Reddit
-    const redditUser = await page.evaluate(async () => {
-      try {
-        const r = await fetch('/api/me.json', { credentials: 'include' });
-        if (r.status !== 200) return null;
-        const data = await r.json();
-        return data?.data?.name || null;
-      } catch {
+    // Méthode 1 : vérifier via l'URL (redirigé vers /login = pas connecté)
+    const currentUrl = page.url();
+    const redirectedToLogin = currentUrl.includes('/login') || currentUrl.includes('/register');
+
+    // Méthode 2 : chercher des éléments UI de connexion
+    let redditUser: string | null = null;
+    if (!redirectedToLogin) {
+      redditUser = await page.evaluate(() => {
+        // Cherche le nom d'utilisateur dans le menu profil (nouveau Reddit)
+        const profileLink = document.querySelector('a[href*="/user/"]');
+        if (profileLink) {
+          const href = profileLink.getAttribute('href') || '';
+          const match = href.match(/\/user\/([^/?#]+)/);
+          if (match) return match[1];
+        }
         return null;
+      });
+      console.log(`[check] UI détection : ${redditUser}`);
+
+      // Méthode 3 : via fetch API
+      if (!redditUser) {
+        redditUser = await page.evaluate(async () => {
+          try {
+            const r = await fetch('https://www.reddit.com/api/me.json', { credentials: 'include' });
+            if (r.status !== 200) return null;
+            const text = await r.text();
+            try {
+              const data = JSON.parse(text);
+              return data?.data?.name || null;
+            } catch { return null; }
+          } catch { return null; }
+        });
+        console.log(`[check] API détection : ${redditUser}`);
       }
-    });
+    }
+
+    // Méthode 4 : via old.reddit.com
+    if (!redditUser && !redirectedToLogin) {
+      await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      await new Promise(r => setTimeout(r, 2000));
+      redditUser = await page.evaluate(() => {
+        const userSpan = document.querySelector('.user a');
+        return userSpan?.textContent?.trim() || null;
+      });
+      console.log(`[check] old.reddit UI : ${redditUser}`);
+
+      if (!redditUser) {
+        redditUser = await page.evaluate(async () => {
+          try {
+            const r = await fetch('/api/me.json', { credentials: 'include' });
+            if (r.status !== 200) return null;
+            const data = await r.json();
+            return data?.data?.name || null;
+          } catch { return null; }
+        });
+        console.log(`[check] old.reddit API : ${redditUser}`);
+      }
+    }
+    console.log(`[check] Résultat final : ${redditUser ?? '(non connecté)'}`);
 
     await page.close();
 
