@@ -1,4 +1,5 @@
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import { execSync, spawn } from 'child_process';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
@@ -40,17 +41,54 @@ async function findChromePath(): Promise<string> {
   throw new Error('Chrome introuvable. Configurez le chemin dans Paramètres avancés.');
 }
 
+let xvfbProcess: ReturnType<typeof spawn> | null = null;
+let xvfbDisplay: string | null = null;
+
+function ensureXvfb(): string {
+  if (xvfbDisplay) return xvfbDisplay;
+
+  if (process.env.DISPLAY) return process.env.DISPLAY;
+
+  try {
+    execSync('which Xvfb', { stdio: 'ignore' });
+  } catch {
+    throw new Error('Pas d\'écran disponible. Installez Xvfb ou activez le mode headless.');
+  }
+
+  const display = ':99';
+  xvfbProcess = spawn('Xvfb', [display, '-screen', '0', '1280x1024x24', '-ac'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  xvfbProcess.unref();
+  xvfbDisplay = display;
+  process.env.DISPLAY = display;
+  console.log(`[Xvfb] Écran virtuel démarré sur ${display}`);
+  return display;
+}
+
 export async function launchBrowser(username: string, options?: { headless?: boolean }): Promise<Browser> {
   const chromePath = await findChromePath();
   const profileDir = getProfileDir(username);
   const headlessSetting = await getSetting('chrome.headless');
-  const headless = options?.headless ?? headlessSetting === 'true';
+  let headless = options?.headless ?? headlessSetting === 'true';
   const debugPort = await getSetting('chrome.debugPort');
+
+  // Sur un serveur sans écran, utiliser Xvfb au lieu de headless
+  // pour garder l'accès aux cookies chiffrés
+  if (!headless && !process.env.DISPLAY) {
+    try {
+      ensureXvfb();
+    } catch {
+      headless = true;
+    }
+  }
 
   const args = [
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-blink-features=AutomationControlled',
+    '--no-sandbox',
     `--user-data-dir=${profileDir}`,
   ];
 
