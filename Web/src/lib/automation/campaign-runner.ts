@@ -401,27 +401,46 @@ export async function postToSubreddit(
     await bouton.evaluate(b => (b as HTMLElement).scrollIntoView({ block: 'center' }));
     await bouton.evaluate(b => (b as HTMLElement).click());
 
-    try {
-      await page.waitForFunction(
-        (sub) => {
-          const url = location.pathname;
-          if (url.includes('/comments/')) return true;
-          if (!url.includes('/submit') && url.includes(`/r/${sub}`)) return true;
-          return false;
-        },
-        { timeout: 30000 },
-        subredditName,
-      );
-    } catch {
-      const pageError = await page.evaluate(() => {
-        const el = document.querySelector('[class*="error"], [class*="Error"]');
-        return el?.textContent?.trim() || null;
-      });
-      const bodyText = await page.evaluate(() => document.body.innerText || '');
-      if (bodyText.includes('limite de taux') || bodyText.includes('rate limit')) {
-        throw new Error('Rate limit Reddit — trop de publications trop rapides, réessayez plus tard');
+    {
+      const debutNav = Date.now();
+      let navOk = false;
+      while (Date.now() - debutNav < 30000) {
+        // Vérifier si on a navigué vers le post
+        const currentPath = await page.evaluate(() => location.pathname);
+        if (currentPath.includes('/comments/') || (!currentPath.includes('/submit') && currentPath.includes(`/r/${subredditName}`))) {
+          navOk = true;
+          break;
+        }
+
+        // Cliquer sur "Oui, j'ai plus de 18 ans" / age verification NSFW
+        await page.evaluate(() => {
+          for (const btn of document.querySelectorAll('button')) {
+            const txt = (btn as HTMLElement).innerText?.trim().toLowerCase() || '';
+            if (txt.includes('plus de 18') || txt.includes('over 18') || txt.includes('i am over') || txt.includes('yes') || txt.includes('continuer') || txt.includes('continue')) {
+              const modal = btn.closest('[role="dialog"], [class*="modal"], [class*="Modal"]');
+              const modalTxt = modal?.textContent?.toLowerCase() || '';
+              if (modalTxt.includes('sensible') || modalTxt.includes('mature') || modalTxt.includes('nsfw') || modalTxt.includes('18') || modalTxt.includes('adult')) {
+                (btn as HTMLElement).click();
+                return;
+              }
+            }
+          }
+        });
+
+        await new Promise(r => setTimeout(r, 500));
       }
-      throw new Error(pageError || 'Page du post non atteinte après le clic (message d\'erreur, flair ou vérification affichés ?)');
+
+      if (!navOk) {
+        const pageError = await page.evaluate(() => {
+          const el = document.querySelector('[class*="error"], [class*="Error"]');
+          return el?.textContent?.trim() || null;
+        });
+        const bodyText = await page.evaluate(() => document.body.innerText || '');
+        if (bodyText.includes('limite de taux') || bodyText.includes('rate limit')) {
+          throw new Error('Rate limit Reddit — trop de publications trop rapides, réessayez plus tard');
+        }
+        throw new Error(pageError || 'Page du post non atteinte après le clic (message d\'erreur, flair ou vérification affichés ?)');
+      }
     }
 
     await new Promise(r => setTimeout(r, 2000));
