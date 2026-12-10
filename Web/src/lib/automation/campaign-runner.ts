@@ -180,7 +180,7 @@ export async function postToSubreddit(
       const filename = `error-${subredditName}-${Date.now()}.png`;
       const filepath = path.join(SCREENSHOTS_DIR, filename);
       await page.screenshot({ path: filepath, fullPage: false });
-      screenshotPath = `/screenshots/${filename}`;
+      screenshotPath = `/api/screenshots/${filename}`;
     } catch {}
     return { success: false, publishedUrl: '', error: String(err), screenshotPath };
   }
