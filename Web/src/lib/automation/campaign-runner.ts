@@ -87,8 +87,11 @@ async function fermerOverlays(page: Page): Promise<void> {
 async function saisir(page: Page, selecteurs: string | string[], texte: string, delai: number, timeout: number) {
   await fermerOverlays(page);
   const champ = await premierVisible(page, selecteurs, timeout);
-  await champ.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }));
-  await champ.click();
+  await champ.evaluate(el => {
+    (el as HTMLElement).scrollIntoView({ block: 'center' });
+    (el as HTMLElement).focus();
+    (el as HTMLElement).click();
+  });
   await new Promise(r => setTimeout(r, 500));
   await page.keyboard.down('Control');
   await page.keyboard.press('a');
