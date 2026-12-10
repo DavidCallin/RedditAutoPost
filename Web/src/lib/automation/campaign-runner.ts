@@ -93,6 +93,67 @@ async function trouverBoutonPublier(page: Page, timeout = 20000) {
   return null;
 }
 
+async function dismissPopups(page: Page): Promise<void> {
+  // Cookie consent
+  try {
+    const cookieBtn = await page.evaluate(() => {
+      for (const btn of document.querySelectorAll('button')) {
+        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+        if (txt.includes('tout accepter') || txt.includes('accept all') || txt.includes('accept')) {
+          (btn as HTMLElement).click();
+          return true;
+        }
+      }
+      return false;
+    });
+    if (cookieBtn) await new Promise(r => setTimeout(r, 1000));
+  } catch {}
+
+  // NSFW age verification
+  try {
+    const nsfwBtn = await page.evaluate(() => {
+      for (const btn of document.querySelectorAll('button')) {
+        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+        if (txt.includes('yes') || txt.includes('oui') || txt.includes('continuer') || txt.includes('continue') || txt.includes('i am over') || txt.includes("j'ai plus")) {
+          (btn as HTMLElement).click();
+          return true;
+        }
+      }
+      // Also try clicking any "over 18" link/button
+      for (const el of document.querySelectorAll('a, button, [role="button"]')) {
+        const txt = (el as HTMLElement).innerText?.toLowerCase() || '';
+        if (txt.includes('over 18') || txt.includes('18+') || txt.includes('plus de 18')) {
+          (el as HTMLElement).click();
+          return true;
+        }
+      }
+      return false;
+    });
+    if (nsfwBtn) await new Promise(r => setTimeout(r, 1500));
+  } catch {}
+
+  // Shadow DOM popups (Reddit new UI)
+  try {
+    await page.evaluate(() => {
+      const roots = document.querySelectorAll('*');
+      for (const el of roots) {
+        if (el.shadowRoot) {
+          for (const btn of el.shadowRoot.querySelectorAll('button')) {
+            const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+            if (txt.includes('tout accepter') || txt.includes('accept all') || txt.includes('accept')) {
+              (btn as HTMLElement).click();
+            }
+            if (txt.includes('yes') || txt.includes('oui') || txt.includes('continuer') || txt.includes('continue')) {
+              (btn as HTMLElement).click();
+            }
+          }
+        }
+      }
+    });
+    await new Promise(r => setTimeout(r, 500));
+  } catch {}
+}
+
 export async function postToSubreddit(
   page: Page,
   subredditName: string,
@@ -106,6 +167,9 @@ export async function postToSubreddit(
     const submitUrl = `https://www.reddit.com/r/${subredditName}/submit?type=${submitType}`;
     await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await delay(2000, 4000);
+
+    await dismissPopups(page);
+    await delay(500, 1000);
 
     await saisir(page, SEL_TITRE, title, 20, 30000);
     await delay(500, 1000);
