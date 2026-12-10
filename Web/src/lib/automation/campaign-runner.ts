@@ -390,7 +390,8 @@ function adaptTitle(baseTitle: string, subreddit: any): string {
       const titleLower = title.toLowerCase();
       const alreadyHasOne = required.some(r => titleLower.includes(r.toLowerCase()));
       if (!alreadyHasOne) {
-        title = `[${required[0]}] ${title}`;
+        const preferred = required.find(r => r.toLowerCase() === 'request') || required[required.length - 1];
+        title = `[${preferred}] ${title}`;
       }
     }
     const blacklist: string[] = JSON.parse(subreddit.titleBlacklist || '[]');
