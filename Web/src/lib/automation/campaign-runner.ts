@@ -223,6 +223,21 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
 
     await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'running' } });
 
+    let post = await prisma.post.findFirst({ where: { campaignId } });
+    if (!post) {
+      post = await prisma.post.create({
+        data: {
+          name: campaign.name,
+          title: campaign.title,
+          content: campaign.content,
+          url: campaign.url,
+          type: campaign.url ? 'link' : 'text',
+          campaignId,
+          userId,
+        },
+      });
+    }
+
     browser = await launchBrowser(campaign.account.username);
     registerBrowser(browser, {
       username: campaign.account.username,
@@ -278,7 +293,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
       const publication = await prisma.publication.create({
         data: {
           campaignId,
-          postId: (await prisma.post.findFirst({ where: { campaignId } }))?.id || '',
+          postId: post.id,
           subredditId: cs.subredditId,
           accountId: campaign.account!.id,
           status: 'running',
