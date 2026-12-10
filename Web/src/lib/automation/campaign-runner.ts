@@ -72,7 +72,20 @@ async function premierVisible(page: Page, selecteurs: string | string[], timeout
   throw new Error(`Aucun élément visible pour : ${liste.join(' | ')}`);
 }
 
+async function fermerOverlays(page: Page): Promise<void> {
+  try {
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('[role="dialog"], [class*="modal"], [class*="Modal"], [class*="overlay"]')) {
+        const close = el.querySelector('button[aria-label="close"], button[aria-label="fermer"], button[aria-label="Close"]');
+        if (close) (close as HTMLElement).click();
+      }
+    });
+    await new Promise(r => setTimeout(r, 500));
+  } catch {}
+}
+
 async function saisir(page: Page, selecteurs: string | string[], texte: string, delai: number, timeout: number) {
+  await fermerOverlays(page);
   const champ = await premierVisible(page, selecteurs, timeout);
   await champ.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }));
   await champ.click();
@@ -136,6 +149,32 @@ async function dismissPopups(page: Page): Promise<void> {
       return false;
     });
     if (nsfwBtn) await new Promise(r => setTimeout(r, 1500));
+  } catch {}
+
+  // Brouillons / Drafts modal
+  try {
+    const draftsClosed = await page.evaluate(() => {
+      for (const btn of document.querySelectorAll('button[aria-label="close"], button[aria-label="fermer"], button[aria-label="Close"]')) {
+        const modal = btn.closest('[role="dialog"], [class*="modal"], [class*="Modal"], [class*="overlay"], [class*="Overlay"]');
+        if (modal && modal.textContent?.includes('rouillon')) {
+          (btn as HTMLElement).click();
+          return true;
+        }
+      }
+      // Fallback: any modal with "Brouillons" / "Drafts" text — click the X
+      for (const el of document.querySelectorAll('[role="dialog"], [class*="modal"], [class*="Modal"]')) {
+        const txt = el.textContent || '';
+        if (txt.includes('rouillon') || txt.includes('raft')) {
+          const closeBtn = el.querySelector('button[aria-label="close"], button[aria-label="fermer"], button[aria-label="Close"], button svg, button:first-child');
+          if (closeBtn) {
+            (closeBtn.closest('button') || closeBtn as HTMLElement).click();
+            return true;
+          }
+        }
+      }
+      return false;
+    });
+    if (draftsClosed) await new Promise(r => setTimeout(r, 1000));
   } catch {}
 
   // Shadow DOM popups (Reddit new UI)
