@@ -154,6 +154,112 @@ async function dismissPopups(page: Page): Promise<void> {
   } catch {}
 }
 
+async function trySelectFlair(page: Page): Promise<boolean> {
+  try {
+    // Cliquer sur le bouton "Ajouter des étiquettes" / flair
+    const flairOpened = await page.evaluate(() => {
+      for (const btn of document.querySelectorAll('button, [role="button"]')) {
+        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+        if (txt.includes('étiquette') || txt.includes('flair') || txt.includes('tag') || txt.includes('label')) {
+          (btn as HTMLElement).click();
+          return true;
+        }
+      }
+      // Pierce shadow DOM
+      for (const el of document.querySelectorAll('*')) {
+        if (el.shadowRoot) {
+          for (const btn of el.shadowRoot.querySelectorAll('button, [role="button"]')) {
+            const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+            if (txt.includes('étiquette') || txt.includes('flair') || txt.includes('tag') || txt.includes('label')) {
+              (btn as HTMLElement).click();
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    });
+
+    if (!flairOpened) return false;
+    await new Promise(r => setTimeout(r, 1500));
+
+    // Sélectionner le premier flair disponible dans le menu/modal
+    const flairSelected = await page.evaluate(() => {
+      // Chercher les options de flair dans les listes/menus
+      const selectors = [
+        'flair-selector flair-list-item',
+        '[data-testid="flair_picker"] button',
+        '[role="listbox"] [role="option"]',
+        '[role="menu"] [role="menuitem"]',
+        '[class*="flair"] [class*="item"]',
+        '[class*="flair"] button',
+        '[class*="FlairPicker"] button',
+        'div[class*="flair"] div[role="button"]',
+      ];
+
+      for (const sel of selectors) {
+        const items = document.querySelectorAll(sel);
+        if (items.length > 0) {
+          (items[0] as HTMLElement).click();
+          return 'main';
+        }
+      }
+
+      // Chercher dans les éléments visibles qui ressemblent à des flairs
+      for (const el of document.querySelectorAll('div, span, button, li')) {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const cls = el.className?.toLowerCase?.() || '';
+        const role = el.getAttribute('role') || '';
+        if ((cls.includes('flair') || cls.includes('tag-item') || role === 'option' || role === 'menuitem') &&
+            (el as HTMLElement).offsetHeight > 0 && (el as HTMLElement).offsetWidth > 0) {
+          const parent = el.parentElement;
+          if (parent && (parent.className?.toLowerCase?.()?.includes('list') ||
+              parent.className?.toLowerCase?.()?.includes('picker') ||
+              parent.getAttribute('role') === 'listbox' ||
+              parent.getAttribute('role') === 'menu')) {
+            (el as HTMLElement).click();
+            return 'generic';
+          }
+        }
+      }
+
+      // Shadow DOM
+      for (const root of document.querySelectorAll('*')) {
+        if (root.shadowRoot) {
+          for (const el of root.shadowRoot.querySelectorAll('[role="option"], [role="menuitem"], flair-list-item, [class*="flair"]')) {
+            if ((el as HTMLElement).offsetHeight > 0) {
+              (el as HTMLElement).click();
+              return 'shadow';
+            }
+          }
+        }
+      }
+
+      return null;
+    });
+
+    if (!flairSelected) return false;
+    await new Promise(r => setTimeout(r, 1000));
+
+    // Confirmer la sélection si un bouton "Appliquer" / "Apply" existe
+    await page.evaluate(() => {
+      for (const btn of document.querySelectorAll('button')) {
+        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
+        if (txt.includes('appliquer') || txt.includes('apply') || txt.includes('sauvegarder') || txt.includes('save') || txt.includes('done') || txt.includes('terminé')) {
+          (btn as HTMLElement).click();
+          return;
+        }
+      }
+    });
+
+    await new Promise(r => setTimeout(r, 1000));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function postToSubreddit(
   page: Page,
   subredditName: string,
@@ -185,11 +291,20 @@ export async function postToSubreddit(
     const bouton = await trouverBoutonPublier(page);
     if (!bouton) throw new Error('Bouton Publier introuvable');
 
+    // Attendre que le bouton soit activé, sinon tenter de sélectionner un flair
+    let flairAttempted = false;
     const debut = Date.now();
     while (await bouton.evaluate(b => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true')) {
-      if (Date.now() - debut > 10000) {
+      if (Date.now() - debut > 15000) {
         throw new Error('Bouton Publier désactivé (flair, règle ou champ manquant ?)');
       }
+
+      if (!flairAttempted && Date.now() - debut > 2000) {
+        flairAttempted = true;
+        await trySelectFlair(page);
+        await new Promise(r => setTimeout(r, 2000));
+      }
+
       await new Promise(r => setTimeout(r, 500));
     }
 
@@ -336,20 +451,6 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
       if (state.cancel) break;
 
       const sub = cs.subreddit;
-
-      if (sub.flairRequired) {
-        await prisma.executionLog.create({
-          data: {
-            campaignId,
-            userId,
-            level: 'warning',
-            event: 'publication:skipped',
-            message: `r/${sub.name} ignoré — flair obligatoire (non supporté en automatique)`,
-          },
-        });
-        skippedCount++;
-        continue;
-      }
 
       if (sub.postType === 'link' && !campaign.url) {
         await prisma.executionLog.create({
