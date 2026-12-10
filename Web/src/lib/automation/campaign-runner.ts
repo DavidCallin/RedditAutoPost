@@ -358,7 +358,7 @@ export async function postToSubreddit(
       fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
       const filename = `error-${subredditName}-${Date.now()}.png`;
       const filepath = path.join(SCREENSHOTS_DIR, filename);
-      await page.screenshot({ path: filepath, fullPage: false });
+      await page.screenshot({ path: filepath, fullPage: true });
       screenshotPath = `/api/screenshots/${filename}`;
     } catch {}
     return { success: false, publishedUrl: '', error: String(err), screenshotPath };
