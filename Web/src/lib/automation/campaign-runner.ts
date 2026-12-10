@@ -84,21 +84,35 @@ async function fermerOverlays(page: Page): Promise<void> {
   } catch {}
 }
 
-async function saisir(page: Page, selecteurs: string | string[], texte: string, delai: number, timeout: number) {
+async function saisir(page: Page, selecteurs: string | string[], texte: string, _delai: number, timeout: number) {
   await fermerOverlays(page);
   const champ = await premierVisible(page, selecteurs, timeout);
-  await champ.evaluate(el => {
-    (el as HTMLElement).scrollIntoView({ block: 'center' });
-    (el as HTMLElement).focus();
-    (el as HTMLElement).click();
-  });
-  await new Promise(r => setTimeout(r, 500));
-  await page.keyboard.down('Control');
-  await page.keyboard.press('a');
-  await page.keyboard.up('Control');
-  await page.keyboard.press('Backspace');
-  await new Promise(r => setTimeout(r, 200));
-  await page.keyboard.type(texte, { delay: delai });
+  await champ.evaluate((el, val) => {
+    const htmlEl = el as HTMLElement;
+    htmlEl.scrollIntoView({ block: 'center' });
+    htmlEl.focus();
+    htmlEl.click();
+
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      // React-controlled inputs: use native setter to bypass React state
+      const proto = el instanceof HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) {
+        setter.call(el, val);
+      } else {
+        el.value = val;
+      }
+    } else {
+      // contenteditable div
+      htmlEl.textContent = val;
+    }
+
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }, texte);
+  await new Promise(r => setTimeout(r, 300));
 }
 
 async function trouverBoutonPublier(page: Page, timeout = 20000) {
