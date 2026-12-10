@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { auth, signOut } from '@/lib/auth';
 import {
-  LayoutDashboard, Send, Pencil, FileText, Search, Users, Calendar, List, Clock, Settings, Shield, LogOut, UserCircle, BarChart3, Radar
+  LayoutDashboard, Send, Pencil, FileText, Search, Users, Calendar, List, Clock, Settings, Shield, LogOut, UserCircle, BarChart3, Radar, FileEdit
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { BrowserManager } from '@/components/BrowserManager';
@@ -15,6 +15,7 @@ const navItems = [
   { href: '/calendar', label: 'Calendrier', icon: Calendar },
   { href: '/queue', label: 'File d\'attente', icon: List },
   { href: '/tracking', label: 'Tracking', icon: Radar },
+  { href: '/templates', label: 'Templates', icon: FileEdit },
   { href: '/performances', label: 'Performances', icon: BarChart3 },
   { href: '/history', label: 'Historique', icon: Clock },
   { href: '/settings', label: 'Paramètres', icon: Settings },

@@ -128,14 +128,21 @@ model Post {
 // ─── Subreddits ────────────────────────────────────────
 
 model Subreddit {
-  id            String    @id @default(cuid())
-  name          String    @unique
-  subscribers   Int?
-  postType      String    @default("any")
-  rules         String    @default("{}")
-  accessibility String    @default("public")
-  lastChecked   DateTime?
-  createdAt     DateTime  @default(now())
+  id              String    @id @default(cuid())
+  name            String    @unique
+  subscribers     Int?
+  postType        String    @default("any") // any, self, link
+  rules           String    @default("{}") // JSON: community rules
+  postingRules    String    @default("{}") // JSON: post_requirements
+  flairRequired   Boolean   @default(false)
+  titleRequired   String    @default("[]") // JSON: required strings in title
+  titleBlacklist  String    @default("[]") // JSON: blacklisted strings
+  accessibility   String    @default("public") // public, private, restricted
+  isAccessible    Boolean   @default(true)
+  isNsfw          Boolean   @default(false)
+  lastChecked     DateTime?
+  lastRulesCheck  DateTime?
+  createdAt       DateTime  @default(now())
 
   campaigns CampaignSubreddit[]
   publications Publication[]

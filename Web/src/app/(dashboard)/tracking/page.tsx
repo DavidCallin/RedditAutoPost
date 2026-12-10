@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  Radar, Users, TrendingUp, Clock, Trash2, Plus, Eye, MessageCircle, ArrowUp,
+  Radar, Users, TrendingUp, Clock, Trash2, Plus, Eye, ArrowUp,
+  Search, Shield, FileText, AlertTriangle, Loader2, CheckCircle2,
 } from 'lucide-react';
 
 interface Snapshot {
@@ -20,11 +21,34 @@ interface Snapshot {
   checkedAt: string;
 }
 
+interface SubredditInfo {
+  id: string;
+  name: string;
+  subscribers: number | null;
+  postType: string;
+  rules: string;
+  postingRules: string;
+  flairRequired: boolean;
+  titleRequired: string;
+  titleBlacklist: string;
+  isAccessible: boolean;
+  isNsfw: boolean;
+  lastRulesCheck: string | null;
+}
+
 interface Watch {
   id: string;
-  subreddit: { id: string; name: string; subscribers: number | null };
+  subreddit: SubredditInfo;
   snapshots: Snapshot[];
   createdAt: string;
+}
+
+interface SearchResult {
+  name: string;
+  subscribers: number;
+  isNsfw: boolean;
+  description: string;
+  alreadyTracked: boolean;
 }
 
 export default function TrackingPage() {
@@ -34,6 +58,12 @@ export default function TrackingPage() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
 
   const fetchWatches = useCallback(async () => {
     try {
@@ -71,6 +101,50 @@ export default function TrackingPage() {
     }
   }
 
+  async function handleAddFromSearch(name: string) {
+    setAdding(true);
+    setError('');
+    try {
+      const res = await fetch('/api/tracking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subredditName: name }),
+      });
+      if (res.ok) {
+        setSearchResults(prev => prev.map(r =>
+          r.name.toLowerCase() === name.toLowerCase() ? { ...r, alreadyTracked: true } : r
+        ));
+        await fetchWatches();
+      } else {
+        const data = await res.json();
+        setError(data.error || 'Erreur');
+      }
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function handleSearch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!searchQuery.trim() || searchQuery.trim().length < 2) return;
+    setSearching(true);
+    setSearchError('');
+    setSearchResults([]);
+    try {
+      const res = await fetch(`/api/tracking/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      if (res.ok) {
+        setSearchResults(await res.json());
+      } else {
+        const data = await res.json();
+        setSearchError(data.error || 'Erreur de recherche');
+      }
+    } catch {
+      setSearchError('Erreur de connexion');
+    } finally {
+      setSearching(false);
+    }
+  }
+
   async function handleRemove(id: string) {
     await fetch(`/api/tracking/${id}`, { method: 'DELETE' });
     setWatches(prev => prev.filter(w => w.id !== id));
@@ -86,6 +160,10 @@ export default function TrackingPage() {
     }
   }
 
+  function parseJson(json: string, fallback: any = []) {
+    try { return JSON.parse(json); } catch { return fallback; }
+  }
+
   function getGrowth(snapshots: Snapshot[]): { value: number; label: string } | null {
     if (snapshots.length < 2) return null;
     const latest = snapshots[0].subscribers;
@@ -94,6 +172,18 @@ export default function TrackingPage() {
     const diff = latest - oldest;
     const pct = ((diff / oldest) * 100).toFixed(2);
     return { value: diff, label: `${diff >= 0 ? '+' : ''}${diff} (${diff >= 0 ? '+' : ''}${pct}%)` };
+  }
+
+  function getRulesSummary(sub: SubredditInfo) {
+    const warnings: string[] = [];
+    if (sub.flairRequired) warnings.push('Flair obligatoire');
+    const titleReq = parseJson(sub.titleRequired);
+    if (titleReq.length > 0) warnings.push(`Titre doit contenir: ${titleReq.join(', ')}`);
+    const titleBl = parseJson(sub.titleBlacklist);
+    if (titleBl.length > 0) warnings.push(`Mots interdits: ${titleBl.join(', ')}`);
+    if (sub.postType === 'self') warnings.push('Texte uniquement');
+    if (sub.postType === 'link') warnings.push('Lien uniquement');
+    return warnings;
   }
 
   const totalTracked = watches.length;
@@ -118,13 +208,13 @@ export default function TrackingPage() {
       <div>
         <h2 className="text-3xl font-bold tracking-tight">Tracking Subreddits</h2>
         <p className="text-muted-foreground">
-          Suivi automatique de l'activité, la croissance et les tendances des subreddits — snapshots toutes les 6h
+          Suivi automatique de l&apos;activité, croissance, tendances et règles de publication
         </p>
       </div>
 
-      {/* Ajouter un subreddit */}
+      {/* Ajouter un subreddit directement */}
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-4">
           <form onSubmit={handleAdd} className="flex gap-3 items-end">
             <div className="flex-1">
               <label className="text-sm font-medium mb-1 block">Ajouter un subreddit à suivre</label>
@@ -135,11 +225,79 @@ export default function TrackingPage() {
               />
             </div>
             <Button type="submit" disabled={adding || !newSub.trim()}>
-              <Plus className="h-4 w-4 mr-2" />
-              {adding ? 'Ajout...' : 'Suivre'}
+              {adding ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
+              {adding ? 'Vérification...' : 'Suivre'}
             </Button>
           </form>
-          {error && <p className="text-sm text-destructive mt-2">{error}</p>}
+          {error && <p className="text-sm text-destructive">{error}</p>}
+
+          {/* Recherche par mots-clés */}
+          <div className="border-t pt-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowSearch(!showSearch)}
+              className="mb-2"
+            >
+              <Search className="h-4 w-4 mr-2" />
+              {showSearch ? 'Masquer la recherche' : 'Rechercher par mots-clés'}
+            </Button>
+
+            {showSearch && (
+              <div className="space-y-3">
+                <form onSubmit={handleSearch} className="flex gap-3 items-end">
+                  <div className="flex-1">
+                    <Input
+                      placeholder="Rechercher des subreddits par mots-clés..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" variant="secondary" disabled={searching || searchQuery.trim().length < 2}>
+                    {searching ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Search className="h-4 w-4 mr-2" />}
+                    {searching ? 'Recherche...' : 'Chercher'}
+                  </Button>
+                </form>
+                {searchError && <p className="text-sm text-destructive">{searchError}</p>}
+
+                {searchResults.length > 0 && (
+                  <div className="rounded-lg border overflow-auto max-h-80">
+                    <table className="w-full text-sm">
+                      <thead className="border-b bg-muted/50">
+                        <tr>
+                          <th className="text-left p-2 font-medium">Subreddit</th>
+                          <th className="text-right p-2 font-medium">Abonnés</th>
+                          <th className="text-left p-2 font-medium">Description</th>
+                          <th className="text-center p-2 font-medium">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {searchResults.map(r => (
+                          <tr key={r.name} className="border-b last:border-0">
+                            <td className="p-2 font-medium">
+                              r/{r.name}
+                              {r.isNsfw && <Badge variant="destructive" className="ml-2 text-[10px]">NSFW</Badge>}
+                            </td>
+                            <td className="p-2 text-right font-mono">{r.subscribers.toLocaleString('fr-FR')}</td>
+                            <td className="p-2 text-muted-foreground text-xs max-w-[200px] truncate">{r.description}</td>
+                            <td className="p-2 text-center">
+                              {r.alreadyTracked ? (
+                                <Badge variant="secondary"><CheckCircle2 className="h-3 w-3 mr-1" />Suivi</Badge>
+                              ) : (
+                                <Button size="sm" variant="outline" disabled={adding} onClick={() => handleAddFromSearch(r.name)}>
+                                  <Plus className="h-3 w-3 mr-1" />Suivre
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
 
@@ -199,16 +357,25 @@ export default function TrackingPage() {
             const latest = w.snapshots[0];
             const growth = getGrowth(w.snapshots);
             const isExpanded = expanded === w.id;
+            const warnings = getRulesSummary(w.subreddit);
+            const rules = parseJson(w.subreddit.rules, []);
 
             return (
               <Card key={w.id} className="overflow-hidden">
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
                       <CardTitle className="text-lg">r/{w.subreddit.name}</CardTitle>
+                      {w.subreddit.isNsfw && <Badge variant="destructive" className="text-xs">NSFW</Badge>}
                       {growth && (
                         <Badge variant={growth.value >= 0 ? 'success' : 'destructive'} className="text-xs">
                           {growth.label}
+                        </Badge>
+                      )}
+                      {w.subreddit.lastRulesCheck && (
+                        <Badge variant="outline" className="text-xs">
+                          <Shield className="h-3 w-3 mr-1" />
+                          Règles OK
                         </Badge>
                       )}
                     </div>
@@ -233,6 +400,19 @@ export default function TrackingPage() {
                   </div>
                 </CardHeader>
                 <CardContent>
+                  {/* Règles de publication */}
+                  {warnings.length > 0 && (
+                    <div className="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800">
+                      <div className="flex items-center gap-2 mb-1">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                        <span className="text-sm font-medium text-amber-800 dark:text-amber-300">Contraintes de publication</span>
+                      </div>
+                      <ul className="text-xs text-amber-700 dark:text-amber-400 space-y-0.5">
+                        {warnings.map((w, i) => <li key={i}>• {w}</li>)}
+                      </ul>
+                    </div>
+                  )}
+
                   {/* Stats actuelles */}
                   {latest ? (
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-center">
@@ -278,56 +458,81 @@ export default function TrackingPage() {
                     </p>
                   )}
 
-                  {/* Historique détaillé */}
-                  {isExpanded && w.snapshots.length > 0 && (
-                    <div className="mt-6 border-t pt-4">
-                      <h4 className="text-sm font-semibold mb-3">Historique des snapshots</h4>
-                      <div className="rounded-lg border overflow-auto">
-                        <table className="w-full text-sm">
-                          <thead className="border-b bg-muted/50">
-                            <tr>
-                              <th className="text-left p-2 font-medium">Date</th>
-                              <th className="text-right p-2 font-medium">Abonnés</th>
-                              <th className="text-right p-2 font-medium">En ligne</th>
-                              <th className="text-right p-2 font-medium">Posts/24h</th>
-                              <th className="text-right p-2 font-medium">Score moy.</th>
-                              <th className="text-right p-2 font-medium">Comments moy.</th>
-                              <th className="text-left p-2 font-medium">Heures de pic</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {w.snapshots.map((s, i) => {
-                              const prevSub = w.snapshots[i + 1]?.subscribers;
-                              const subDiff = prevSub != null ? s.subscribers - prevSub : null;
+                  {/* Détails étendus */}
+                  {isExpanded && (
+                    <div className="mt-6 border-t pt-4 space-y-4">
+                      {/* Règles communautaires */}
+                      {rules.length > 0 && (
+                        <div>
+                          <h4 className="text-sm font-semibold mb-2 flex items-center gap-2">
+                            <FileText className="h-4 w-4" />
+                            Règles communautaires ({rules.length})
+                          </h4>
+                          <div className="space-y-1">
+                            {rules.map((rule: any, i: number) => (
+                              <div key={i} className="text-xs p-2 rounded bg-muted/50">
+                                <span className="font-medium">{rule.title}</span>
+                                {rule.description && (
+                                  <span className="text-muted-foreground ml-2">— {rule.description}</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
-                              return (
-                                <tr key={s.id} className="border-b last:border-0">
-                                  <td className="p-2 text-muted-foreground whitespace-nowrap">
-                                    {new Date(s.checkedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
-                                  </td>
-                                  <td className="p-2 text-right font-mono">
-                                    {s.subscribers.toLocaleString('fr-FR')}
-                                    {subDiff != null && subDiff !== 0 && (
-                                      <span className={`ml-1 text-xs ${subDiff > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                                        {subDiff > 0 ? '+' : ''}{subDiff}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="p-2 text-right font-mono">{s.activeUsers.toLocaleString('fr-FR')}</td>
-                                  <td className="p-2 text-right font-mono">{s.postsLast24h}</td>
-                                  <td className="p-2 text-right font-mono">{s.avgScore.toFixed(1)}</td>
-                                  <td className="p-2 text-right font-mono">{s.avgComments.toFixed(1)}</td>
-                                  <td className="p-2 text-muted-foreground">{formatHours(s.topPostingHours)}</td>
+                      {/* Historique snapshots */}
+                      {w.snapshots.length > 0 && (
+                        <div>
+                          <h4 className="text-sm font-semibold mb-3">Historique des snapshots</h4>
+                          <div className="rounded-lg border overflow-auto">
+                            <table className="w-full text-sm">
+                              <thead className="border-b bg-muted/50">
+                                <tr>
+                                  <th className="text-left p-2 font-medium">Date</th>
+                                  <th className="text-right p-2 font-medium">Abonnés</th>
+                                  <th className="text-right p-2 font-medium">En ligne</th>
+                                  <th className="text-right p-2 font-medium">Posts/24h</th>
+                                  <th className="text-right p-2 font-medium">Score moy.</th>
+                                  <th className="text-right p-2 font-medium">Comments moy.</th>
+                                  <th className="text-left p-2 font-medium">Heures de pic</th>
                                 </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                              </thead>
+                              <tbody>
+                                {w.snapshots.map((s, i) => {
+                                  const prevSub = w.snapshots[i + 1]?.subscribers;
+                                  const subDiff = prevSub != null ? s.subscribers - prevSub : null;
+
+                                  return (
+                                    <tr key={s.id} className="border-b last:border-0">
+                                      <td className="p-2 text-muted-foreground whitespace-nowrap">
+                                        {new Date(s.checkedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+                                      </td>
+                                      <td className="p-2 text-right font-mono">
+                                        {s.subscribers.toLocaleString('fr-FR')}
+                                        {subDiff != null && subDiff !== 0 && (
+                                          <span className={`ml-1 text-xs ${subDiff > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                                            {subDiff > 0 ? '+' : ''}{subDiff}
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="p-2 text-right font-mono">{s.activeUsers.toLocaleString('fr-FR')}</td>
+                                      <td className="p-2 text-right font-mono">{s.postsLast24h}</td>
+                                      <td className="p-2 text-right font-mono">{s.avgScore.toFixed(1)}</td>
+                                      <td className="p-2 text-right font-mono">{s.avgComments.toFixed(1)}</td>
+                                      <td className="p-2 text-muted-foreground">{formatHours(s.topPostingHours)}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Recommandation */}
                       {latest && (
-                        <div className="mt-4 p-3 rounded-lg bg-primary/5 border border-primary/20">
+                        <div className="p-3 rounded-lg bg-primary/5 border border-primary/20">
                           <p className="text-sm font-medium text-primary mb-1">Recommandation de publication</p>
                           <p className="text-sm text-muted-foreground">
                             Les heures de pic pour r/{w.subreddit.name} sont <strong>{formatHours(latest.topPostingHours)}</strong>.

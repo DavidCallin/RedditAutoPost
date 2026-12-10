@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { launchBrowser } from '@/lib/automation/browser';
+import { findBrowserByUsername } from '@/lib/automation/browser-registry';
+import { fetchSubredditRules, updateSubredditRules } from '@/lib/automation/subreddit-rules';
+
+const subredditSelect = {
+  id: true, name: true, subscribers: true,
+  postType: true, rules: true, postingRules: true,
+  flairRequired: true, titleRequired: true, titleBlacklist: true,
+  isAccessible: true, isNsfw: true, lastRulesCheck: true,
+};
 
 export async function GET() {
   const session = await auth();
@@ -9,7 +19,7 @@ export async function GET() {
   const watches = await prisma.subredditWatch.findMany({
     where: { userId: session.user.id, active: true },
     include: {
-      subreddit: { select: { id: true, name: true, subscribers: true } },
+      subreddit: { select: subredditSelect },
       snapshots: { orderBy: { checkedAt: 'desc' }, take: 30 },
     },
     orderBy: { createdAt: 'desc' },
@@ -34,34 +44,72 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Nom de subreddit invalide' }, { status: 400 });
   }
 
-  let subreddit = await prisma.subreddit.findUnique({ where: { name } });
-  if (!subreddit) {
-    subreddit = await prisma.subreddit.create({ data: { name } });
-  }
-
-  const existing = await prisma.subredditWatch.findUnique({
-    where: { subredditId_userId: { subredditId: subreddit.id, userId: session.user.id } },
+  const account = await prisma.redditAccount.findFirst({
+    where: { userId: session.user.id, status: 'connected' },
   });
 
-  if (existing) {
-    if (existing.active) {
-      return NextResponse.json({ error: 'Ce subreddit est déjà suivi' }, { status: 409 });
+  if (!account) {
+    return NextResponse.json({ error: 'Aucun compte Reddit connecté — connectez un compte pour vérifier les subreddits' }, { status: 400 });
+  }
+
+  let browser = null;
+  let shouldClose = false;
+  const existingBrowser = findBrowserByUsername(account.username);
+
+  try {
+    if (existingBrowser) {
+      browser = existingBrowser.browser;
+    } else {
+      browser = await launchBrowser(account.username);
+      shouldClose = true;
     }
-    const reactivated = await prisma.subredditWatch.update({
-      where: { id: existing.id },
-      data: { active: true },
-      include: { subreddit: { select: { id: true, name: true, subscribers: true } } },
+
+    const page = await browser.newPage();
+    await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await new Promise(r => setTimeout(r, 1500));
+
+    const info = await fetchSubredditRules(page, name);
+    await page.close();
+
+    if (!info) {
+      return NextResponse.json({ error: `r/${name} introuvable ou inaccessible` }, { status: 404 });
+    }
+
+    let subreddit = await prisma.subreddit.findUnique({ where: { name: info.name.toLowerCase() } });
+    if (!subreddit) {
+      subreddit = await prisma.subreddit.create({ data: { name: info.name.toLowerCase() } });
+    }
+
+    await updateSubredditRules(subreddit.id, info);
+
+    const existingWatch = await prisma.subredditWatch.findUnique({
+      where: { subredditId_userId: { subredditId: subreddit.id, userId: session.user.id } },
     });
-    return NextResponse.json(reactivated, { status: 200 });
+
+    if (existingWatch) {
+      if (existingWatch.active) {
+        return NextResponse.json({ error: 'Ce subreddit est déjà suivi' }, { status: 409 });
+      }
+      const reactivated = await prisma.subredditWatch.update({
+        where: { id: existingWatch.id },
+        data: { active: true },
+        include: { subreddit: { select: subredditSelect } },
+      });
+      return NextResponse.json(reactivated, { status: 200 });
+    }
+
+    const watch = await prisma.subredditWatch.create({
+      data: {
+        subredditId: subreddit.id,
+        userId: session.user.id,
+      },
+      include: { subreddit: { select: subredditSelect } },
+    });
+
+    return NextResponse.json(watch, { status: 201 });
+  } catch (err) {
+    return NextResponse.json({ error: `Erreur: ${String(err)}` }, { status: 500 });
+  } finally {
+    if (shouldClose && browser) await browser.close();
   }
-
-  const watch = await prisma.subredditWatch.create({
-    data: {
-      subredditId: subreddit.id,
-      userId: session.user.id,
-    },
-    include: { subreddit: { select: { id: true, name: true, subscribers: true } } },
-  });
-
-  return NextResponse.json(watch, { status: 201 });
 }

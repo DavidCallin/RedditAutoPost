@@ -14,6 +14,45 @@ export async function GET() {
   return NextResponse.json(campaigns);
 }
 
+export async function POST(req: Request) {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
+
+  const body = await req.json();
+  const { name, description, accountId, title, content, url, mode, subredditIds } = body;
+
+  if (!name || typeof name !== 'string') {
+    return NextResponse.json({ error: 'Le nom est requis' }, { status: 400 });
+  }
+
+  if (!Array.isArray(subredditIds) || subredditIds.length === 0) {
+    return NextResponse.json({ error: 'Sélectionnez au moins un subreddit' }, { status: 400 });
+  }
+
+  const campaign = await prisma.campaign.create({
+    data: {
+      name: name.trim(),
+      description: description || '',
+      title: title || '',
+      content: content || '',
+      url: url || '',
+      mode: mode || 'manual',
+      accountId: accountId || null,
+      userId: session.user.id,
+    },
+  });
+
+  await prisma.campaignSubreddit.createMany({
+    data: subredditIds.map((subId: string) => ({
+      campaignId: campaign.id,
+      subredditId: subId,
+      selected: true,
+    })),
+  });
+
+  return NextResponse.json(campaign, { status: 201 });
+}
+
 export async function DELETE(req: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });

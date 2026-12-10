@@ -1,72 +1,314 @@
-import { createCampaign, getAccounts } from '@/lib/actions';
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { FormSelect } from '@/components/ui/form-select';
+import { Badge } from '@/components/ui/badge';
+import {
+  CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2,
+} from 'lucide-react';
 
-export default async function NewCampaignPage() {
-  const accounts = await getAccounts();
+interface TrackedSubreddit {
+  id: string;
+  subreddit: {
+    id: string;
+    name: string;
+    subscribers: number | null;
+    postType: string;
+    flairRequired: boolean;
+    titleRequired: string;
+    isNsfw: boolean;
+    isAccessible: boolean;
+  };
+}
+
+interface Account {
+  id: string;
+  username: string;
+  status: string;
+}
+
+export default function NewCampaignPage() {
+  const router = useRouter();
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [trackedSubs, setTrackedSubs] = useState<TrackedSubreddit[]>([]);
+  const [selectedSubs, setSelectedSubs] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [url, setUrl] = useState('');
+  const [mode, setMode] = useState('manual');
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const [accRes, trackRes] = await Promise.all([
+          fetch('/api/accounts'),
+          fetch('/api/tracking'),
+        ]);
+        if (accRes.ok) {
+          const data = await accRes.json();
+          setAccounts(data);
+          if (data.length > 0) setAccountId(data[0].id);
+        }
+        if (trackRes.ok) {
+          setTrackedSubs(await trackRes.json());
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+    load();
+  }, []);
+
+  function toggleSub(subId: string) {
+    setSelectedSubs(prev => {
+      const next = new Set(prev);
+      if (next.has(subId)) next.delete(subId);
+      else next.add(subId);
+      return next;
+    });
+  }
+
+  function selectAll() {
+    if (selectedSubs.size === trackedSubs.length) {
+      setSelectedSubs(new Set());
+    } else {
+      setSelectedSubs(new Set(trackedSubs.map(t => t.subreddit.id)));
+    }
+  }
+
+  function parseJson(json: string, fallback: any = []) {
+    try { return JSON.parse(json); } catch { return fallback; }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) { setError('Le nom est requis'); return; }
+    if (selectedSubs.size === 0) { setError('Sélectionnez au moins un subreddit'); return; }
+
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await fetch('/api/campaigns', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          description,
+          accountId: accountId || null,
+          title,
+          content,
+          url,
+          mode,
+          subredditIds: Array.from(selectedSubs),
+        }),
+      });
+      if (res.ok) {
+        router.push('/campaigns');
+      } else {
+        const data = await res.json();
+        setError(data.error || 'Erreur lors de la création');
+      }
+    } catch {
+      setError('Erreur de connexion');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <p className="text-muted-foreground">Chargement...</p>
+      </div>
+    );
+  }
+
+  const allSelected = selectedSubs.size === trackedSubs.length && trackedSubs.length > 0;
 
   return (
     <div className="w-full">
       <h2 className="text-3xl font-bold tracking-tight mb-6">Nouvelle campagne</h2>
-      <Card>
-        <CardHeader><CardTitle>Détails de la campagne</CardTitle></CardHeader>
-        <CardContent>
-          <form action={createCampaign} className="space-y-4">
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Détails */}
+        <Card>
+          <CardHeader><CardTitle>Détails de la campagne</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium">Nom *</label>
-              <Input name="name" required placeholder="Ma campagne" />
+              <Input value={name} onChange={e => setName(e.target.value)} required placeholder="Ma campagne" />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Description</label>
-              <textarea name="description" className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-h-[80px]" placeholder="Description optionnelle" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Compte Reddit</label>
-              <FormSelect
-                name="accountId"
-                placeholder="Aucun"
-                options={accounts.map((a) => ({ value: a.id, label: a.username }))}
+              <textarea
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+                className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-h-[80px]"
+                placeholder="Description optionnelle"
               />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Mots-clés</label>
-                <Input name="keywords" placeholder="dev web, marketing" />
+                <label className="text-sm font-medium">Compte Reddit</label>
+                <select
+                  value={accountId}
+                  onChange={e => setAccountId(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="">Aucun</option>
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>{a.username}</option>
+                  ))}
+                </select>
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">Nombre de subreddits</label>
-                <Input name="targetCount" type="number" defaultValue={3} min={1} />
+                <label className="text-sm font-medium">Mode</label>
+                <select
+                  value={mode}
+                  onChange={e => setMode(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="manual">Manuel</option>
+                  <option value="automatic">Automatique</option>
+                </select>
               </div>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Sélection de subreddits */}
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Subreddits cibles</CardTitle>
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-muted-foreground">{selectedSubs.size}/{trackedSubs.length} sélectionné{selectedSubs.size !== 1 ? 's' : ''}</span>
+                <Button type="button" variant="outline" size="sm" onClick={selectAll}>
+                  {allSelected ? <CheckSquare className="h-4 w-4 mr-1" /> : <Square className="h-4 w-4 mr-1" />}
+                  {allSelected ? 'Désélectionner tout' : 'Tout sélectionner'}
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {trackedSubs.length === 0 ? (
+              <div className="text-center py-6 text-muted-foreground">
+                <p>Aucun subreddit suivi.</p>
+                <p className="text-sm mt-1">Allez dans <a href="/tracking" className="text-primary underline">Tracking</a> pour ajouter des subreddits.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {trackedSubs.map(t => {
+                  const isSelected = selectedSubs.has(t.subreddit.id);
+                  const titleReq = parseJson(t.subreddit.titleRequired);
+
+                  return (
+                    <div
+                      key={t.subreddit.id}
+                      onClick={() => toggleSub(t.subreddit.id)}
+                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${
+                        isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        {isSelected ? (
+                          <CheckCircle2 className="h-5 w-5 text-primary flex-shrink-0" />
+                        ) : (
+                          <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30 flex-shrink-0" />
+                        )}
+                        <div>
+                          <span className="font-medium">r/{t.subreddit.name}</span>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            {t.subreddit.subscribers && (
+                              <span className="text-xs text-muted-foreground">
+                                {t.subreddit.subscribers.toLocaleString('fr-FR')} abonnés
+                              </span>
+                            )}
+                            {t.subreddit.isNsfw && <Badge variant="destructive" className="text-[10px]">NSFW</Badge>}
+                            {t.subreddit.postType !== 'any' && (
+                              <Badge variant="outline" className="text-[10px]">
+                                {t.subreddit.postType === 'self' ? 'Texte seul' : 'Lien seul'}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {t.subreddit.flairRequired && (
+                          <Badge variant="warning" className="text-[10px]">
+                            <AlertTriangle className="h-3 w-3 mr-1" />Flair requis
+                          </Badge>
+                        )}
+                        {titleReq.length > 0 && (
+                          <Badge variant="outline" className="text-[10px]">
+                            Titre: {titleReq.join(', ')}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Contenu de la publication */}
+        <Card>
+          <CardHeader><CardTitle>Contenu de la publication</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Le titre et le contenu seront automatiquement adaptés aux règles de chaque subreddit sélectionné.
+            </p>
             <div className="space-y-2">
               <label className="text-sm font-medium">Titre du post</label>
-              <Input name="title" maxLength={300} placeholder="Titre (300 caractères max)" />
+              <Input
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                maxLength={300}
+                placeholder="Titre (300 caractères max)"
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Contenu</label>
-              <textarea name="content" className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-h-[120px]" placeholder="Contenu du post" />
+              <textarea
+                value={content}
+                onChange={e => setContent(e.target.value)}
+                className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-h-[120px]"
+                placeholder="Contenu du post"
+              />
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">URL (pour posts lien)</label>
-              <Input name="url" type="url" placeholder="https://example.com" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Mode</label>
-              <FormSelect
-                name="mode"
-                defaultValue="manual"
-                options={[
-                  { value: 'manual', label: 'Manuel' },
-                  { value: 'automatic', label: 'Automatique' },
-                ]}
+              <Input
+                value={url}
+                onChange={e => setUrl(e.target.value)}
+                type="url"
+                placeholder="https://example.com"
               />
             </div>
-            <Button type="submit" className="w-full">Créer la campagne</Button>
-          </form>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+
+        {error && (
+          <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-md">{error}</div>
+        )}
+
+        <Button type="submit" className="w-full" disabled={submitting}>
+          {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+          {submitting ? 'Création...' : 'Créer la campagne'}
+        </Button>
+      </form>
     </div>
   );
 }

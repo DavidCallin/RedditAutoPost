@@ -173,6 +173,33 @@ export async function postToSubreddit(
   }
 }
 
+function adaptTitle(baseTitle: string, subreddit: any): string {
+  let title = baseTitle;
+  try {
+    const required: string[] = JSON.parse(subreddit.titleRequired || '[]');
+    if (required.length > 0) {
+      const titleLower = title.toLowerCase();
+      const missing = required.filter(r => !titleLower.includes(r.toLowerCase()));
+      if (missing.length > 0) {
+        const prefix = `[${missing.join('] [')}]`;
+        title = `${prefix} ${title}`;
+      }
+    }
+    const blacklist: string[] = JSON.parse(subreddit.titleBlacklist || '[]');
+    for (const word of blacklist) {
+      title = title.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
+    }
+  } catch {}
+  return title.trim().slice(0, 300);
+}
+
+function getPostType(campaignUrl: string, subreddit: any): string {
+  const subType = subreddit.postType || 'any';
+  if (subType === 'link') return 'link';
+  if (subType === 'self') return 'text';
+  return campaignUrl ? 'link' : 'text';
+}
+
 export async function runCampaign(campaignId: string, userId: string): Promise<void> {
   if (activeCampaigns.has(campaignId)) throw new Error('Campagne déjà en cours');
 
@@ -210,9 +237,43 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
 
     let succeeded = 0;
     let failedCount = 0;
+    let skippedCount = 0;
 
     for (const cs of campaign.subreddits) {
       if (state.cancel) break;
+
+      const sub = cs.subreddit;
+
+      if (sub.flairRequired) {
+        await prisma.executionLog.create({
+          data: {
+            campaignId,
+            userId,
+            level: 'warning',
+            event: 'publication:skipped',
+            message: `r/${sub.name} ignoré — flair obligatoire (non supporté en automatique)`,
+          },
+        });
+        skippedCount++;
+        continue;
+      }
+
+      if (sub.postType === 'link' && !campaign.url) {
+        await prisma.executionLog.create({
+          data: {
+            campaignId,
+            userId,
+            level: 'warning',
+            event: 'publication:skipped',
+            message: `r/${sub.name} ignoré — subreddit lien uniquement mais pas d'URL dans la campagne`,
+          },
+        });
+        skippedCount++;
+        continue;
+      }
+
+      const adaptedTitle = adaptTitle(campaign.title, sub);
+      const postType = getPostType(campaign.url, sub);
 
       const publication = await prisma.publication.create({
         data: {
@@ -232,17 +293,17 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           publicationId: publication.id,
           level: 'info',
           event: 'publication:start',
-          message: `Publication sur r/${cs.subreddit.name}...`,
+          message: `Publication sur r/${sub.name}... (type: ${postType}, titre adapté: "${adaptedTitle}")`,
         },
       });
 
       const result = await postToSubreddit(
         page,
-        cs.subreddit.name,
-        campaign.title,
+        sub.name,
+        adaptedTitle,
         campaign.content,
         campaign.url,
-        'text'
+        postType,
       );
 
       await prisma.publication.update({
@@ -263,8 +324,8 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           level: result.success ? 'info' : 'error',
           event: result.success ? 'publication:success' : 'publication:failed',
           message: result.success
-            ? `Publié sur r/${cs.subreddit.name}`
-            : `Échec sur r/${cs.subreddit.name}: ${result.error}`,
+            ? `Publié sur r/${sub.name}`
+            : `Échec sur r/${sub.name}: ${result.error}`,
         },
       });
 
@@ -284,9 +345,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
               data: { active: true },
             });
           }
-        } catch {
-          // non-blocking — tracking will be created on next attempt
-        }
+        } catch {}
       } else {
         failedCount++;
       }
@@ -300,7 +359,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
 
     const finalStatus: CampaignStatus = state.cancel
       ? 'completed_with_errors'
-      : failedCount === 0
+      : failedCount === 0 && skippedCount === 0
         ? 'completed'
         : succeeded === 0
           ? 'failed'
@@ -312,10 +371,10 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
       data: {
         campaignId,
         totalSearched: campaign.subreddits.length,
-        totalSelected: campaign.subreddits.length,
+        totalSelected: campaign.subreddits.length - skippedCount,
         totalSucceeded: succeeded,
         totalFailed: failedCount,
-        totalSkipped: state.cancel ? campaign.subreddits.length - succeeded - failedCount : 0,
+        totalSkipped: skippedCount + (state.cancel ? campaign.subreddits.length - succeeded - failedCount - skippedCount : 0),
       },
     });
   } catch (err) {
