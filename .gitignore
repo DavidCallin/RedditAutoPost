@@ -13,3 +13,4 @@ storage/
 prisma/migrations/
 .vite/
 .turbo/
+public/screenshots/

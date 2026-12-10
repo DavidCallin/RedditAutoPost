@@ -2,6 +2,10 @@ import { type Browser, type Page } from 'puppeteer-core';
 import { launchBrowser } from './browser';
 import { registerBrowser } from './browser-registry';
 import { prisma } from '@/lib/db';
+import path from 'path';
+import fs from 'fs';
+
+const SCREENSHOTS_DIR = path.join(process.cwd(), 'public', 'screenshots');
 
 type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed';
 
@@ -96,7 +100,7 @@ export async function postToSubreddit(
   content: string,
   url: string,
   type: string
-): Promise<{ success: boolean; publishedUrl: string; error: string }> {
+): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string }> {
   try {
     const submitType = type === 'link' && url ? 'LINK' : 'TEXT';
     const submitUrl = `https://www.reddit.com/r/${subredditName}/submit?type=${submitType}`;
@@ -167,9 +171,18 @@ export async function postToSubreddit(
       success: true,
       publishedUrl,
       error: '',
+      screenshotPath: '',
     };
   } catch (err) {
-    return { success: false, publishedUrl: '', error: String(err) };
+    let screenshotPath = '';
+    try {
+      fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
+      const filename = `error-${subredditName}-${Date.now()}.png`;
+      const filepath = path.join(SCREENSHOTS_DIR, filename);
+      await page.screenshot({ path: filepath, fullPage: false });
+      screenshotPath = `/screenshots/${filename}`;
+    } catch {}
+    return { success: false, publishedUrl: '', error: String(err), screenshotPath };
   }
 }
 
@@ -327,6 +340,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           status: result.success ? 'published' : 'failed',
           publishedUrl: result.publishedUrl,
           error: result.error,
+          screenshotPath: result.screenshotPath,
           executedAt: new Date(),
         },
       });
@@ -341,6 +355,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           message: result.success
             ? `Publié sur r/${sub.name}`
             : `Échec sur r/${sub.name}: ${result.error}`,
+          metadata: result.screenshotPath ? JSON.stringify({ screenshot: result.screenshotPath }) : '{}',
         },
       });
 
