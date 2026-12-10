@@ -253,17 +253,18 @@ export async function postToSubreddit(
 function adaptTitle(baseTitle: string, subreddit: any): string {
   let title = baseTitle;
   try {
-    const required: string[] = JSON.parse(subreddit.titleRequired || '[]');
+    const required: string[] = JSON.parse(subreddit.titleRequired || '[]')
+      .filter((s: string) => s && s.trim().length > 0);
     if (required.length > 0) {
       const titleLower = title.toLowerCase();
-      const missing = required.filter(r => !titleLower.includes(r.toLowerCase()));
-      if (missing.length > 0) {
-        const prefix = `[${missing.join('] [')}]`;
-        title = `${prefix} ${title}`;
+      const alreadyHasOne = required.some(r => titleLower.includes(r.toLowerCase()));
+      if (!alreadyHasOne) {
+        title = `[${required[0]}] ${title}`;
       }
     }
     const blacklist: string[] = JSON.parse(subreddit.titleBlacklist || '[]');
     for (const word of blacklist) {
+      if (!word || !word.trim()) continue;
       title = title.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '');
     }
   } catch {}
