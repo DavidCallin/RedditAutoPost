@@ -39,6 +39,7 @@ interface Template {
   titlePrefix: string;
   titleBlacklist: string[];
   rules: Array<{ title: string; description: string; kind: string }>;
+  flairs: Array<{ id: string; text: string }>;
   canAutoPublish: boolean;
   blockingReasons: string[];
   recommendations: string[];
@@ -58,8 +59,12 @@ function buildTemplate(sub: SubredditInfo): Template {
   const blockingReasons: string[] = [];
   const recommendations: string[] = [];
 
-  if (sub.flairRequired) {
-    blockingReasons.push('Flair obligatoire — la publication automatique ne peut pas sélectionner un flair');
+  const flairs = postingRules.flairs || [];
+
+  if (sub.flairRequired && flairs.length > 0) {
+    recommendations.push(`Flair obligatoire — sélection automatique du premier flair disponible`);
+  } else if (sub.flairRequired) {
+    blockingReasons.push('Flair obligatoire — aucun flair récupéré');
   }
 
   if (!sub.isAccessible) {
@@ -114,6 +119,7 @@ function buildTemplate(sub: SubredditInfo): Template {
     titlePrefix,
     titleBlacklist,
     rules,
+    flairs,
     canAutoPublish: blockingReasons.length === 0,
     blockingReasons,
     recommendations,
@@ -319,8 +325,26 @@ export default function TemplatesPage() {
                       )}
                       <div className="flex items-start gap-2">
                         <span className="text-muted-foreground w-24 shrink-0 font-medium">Flair :</span>
-                        <span>{t.flairRequired ? '⚠ Obligatoire (sélection manuelle nécessaire)' : 'Non requis'}</span>
+                        <span>
+                          {t.flairRequired
+                            ? t.flairs.length > 0
+                              ? `Obligatoire — auto-sélection parmi ${t.flairs.length} flair(s)`
+                              : '⚠ Obligatoire — aucun flair récupéré'
+                            : 'Non requis'}
+                        </span>
                       </div>
+                      {t.flairs.length > 0 && (
+                        <div className="flex items-start gap-2">
+                          <span className="text-muted-foreground w-24 shrink-0 font-medium">Flairs :</span>
+                          <div className="flex flex-wrap gap-1">
+                            {t.flairs.map((f, i) => (
+                              <span key={i} className="inline-flex items-center text-xs px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
+                                <Tag className="h-3 w-3 mr-0.5" />{f.text}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

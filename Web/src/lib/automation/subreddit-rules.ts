@@ -1,6 +1,13 @@
 import { type Page } from 'puppeteer-core';
 import { prisma } from '@/lib/db';
 
+export interface FlairOption {
+  id: string;
+  text: string;
+  textEditable: boolean;
+  type: string;
+}
+
 export interface SubredditInfo {
   name: string;
   subscribers: number;
@@ -12,6 +19,7 @@ export interface SubredditInfo {
   titleBlacklist: string[];
   rules: any[];
   postingRules: any;
+  flairs: FlairOption[];
 }
 
 export async function fetchSubredditRules(page: Page, subredditName: string): Promise<SubredditInfo | null> {
@@ -58,6 +66,23 @@ export async function fetchSubredditRules(page: Page, subredditName: string): Pr
     } catch { return []; }
   }, subredditName);
 
+  await new Promise(r => setTimeout(r, 1000));
+
+  const flairs = await page.evaluate(async (sub) => {
+    try {
+      const r = await fetch(`/r/${sub}/api/link_flair_v2.json`, { credentials: 'include' });
+      if (r.status !== 200) return [];
+      const data = await r.json();
+      if (!Array.isArray(data)) return [];
+      return data.map((f: any) => ({
+        id: f.id || '',
+        text: f.text || '',
+        textEditable: f.text_editable ?? false,
+        type: f.type || 'text',
+      })).filter((f: any) => f.id && f.text);
+    } catch { return []; }
+  }, subredditName);
+
   return {
     name: about.name,
     subscribers: about.subscribers,
@@ -69,6 +94,7 @@ export async function fetchSubredditRules(page: Page, subredditName: string): Pr
     titleBlacklist: requirements?.title_blacklisted_strings ?? [],
     rules: rules || [],
     postingRules: requirements,
+    flairs: flairs || [],
   };
 }
 
@@ -82,7 +108,7 @@ export async function updateSubredditRules(subredditId: string, info: SubredditI
       titleRequired: JSON.stringify(info.titleRequired),
       titleBlacklist: JSON.stringify(info.titleBlacklist),
       rules: JSON.stringify(info.rules),
-      postingRules: JSON.stringify(info.postingRules || {}),
+      postingRules: JSON.stringify({ ...(info.postingRules || {}), flairs: info.flairs || [] }),
       accessibility: 'public',
       isAccessible: true,
       isNsfw: info.isNsfw,

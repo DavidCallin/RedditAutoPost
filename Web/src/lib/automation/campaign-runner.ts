@@ -156,81 +156,71 @@ async function dismissPopups(page: Page): Promise<void> {
 
 async function trySelectFlair(page: Page): Promise<boolean> {
   try {
-    // Cliquer sur le bouton "Ajouter des étiquettes" / flair
-    const flairOpened = await page.evaluate(() => {
-      for (const btn of document.querySelectorAll('button, [role="button"]')) {
-        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
-        if (txt.includes('étiquette') || txt.includes('flair') || txt.includes('tag') || txt.includes('label')) {
+    // Étape 1 : chercher le vrai bouton flair (pas "étiquettes" qui ouvre NSFW/Spoiler)
+    // Reddit nouvelle UI : le bouton flair contient souvent "Flair" ou montre un picker
+    // On utilise pierce/ pour traverser le shadow DOM
+    const flairBtnFound = await page.evaluate(() => {
+      // Chercher un bouton qui ouvre spécifiquement le flair picker
+      // Sur la nouvelle UI Reddit, le flair est souvent un dropdown/bouton séparé
+      const allBtns = Array.from(document.querySelectorAll('button, [role="button"]'));
+      for (const btn of allBtns) {
+        const txt = (btn as HTMLElement).innerText?.trim().toLowerCase() || '';
+        const ariaLabel = btn.getAttribute('aria-label')?.toLowerCase() || '';
+        // Éviter le bouton "Ajouter des étiquettes" qui ouvre NSFW/Spoiler
+        if (txt.includes('étiquette') || txt.includes('tag')) continue;
+        if (txt.includes('flair') || ariaLabel.includes('flair')) {
           (btn as HTMLElement).click();
-          return true;
+          return 'flair-btn';
         }
       }
-      // Pierce shadow DOM
-      for (const el of document.querySelectorAll('*')) {
-        if (el.shadowRoot) {
-          for (const btn of el.shadowRoot.querySelectorAll('button, [role="button"]')) {
-            const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
-            if (txt.includes('étiquette') || txt.includes('flair') || txt.includes('tag') || txt.includes('label')) {
-              (btn as HTMLElement).click();
-              return true;
-            }
-          }
-        }
-      }
-      return false;
+      return null;
     });
 
-    if (!flairOpened) return false;
-    await new Promise(r => setTimeout(r, 1500));
+    if (flairBtnFound) {
+      await new Promise(r => setTimeout(r, 1500));
+    }
 
-    // Sélectionner le premier flair disponible dans le menu/modal
-    const flairSelected = await page.evaluate(() => {
-      // Chercher les options de flair dans les listes/menus
+    // Étape 2 : essayer via pierce selector (shadow DOM Reddit)
+    if (!flairBtnFound) {
+      try {
+        const flairBtn = await page.$('pierce/[aria-label*="flair" i], pierce/flair-picker, pierce/button[class*="flair" i]');
+        if (flairBtn) {
+          await flairBtn.click();
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      } catch {}
+    }
+
+    // Étape 3 : sélectionner le premier flair dans la modale/dropdown
+    const selected = await page.evaluate(() => {
+      // Chercher radio buttons, options, ou items de flair
       const selectors = [
-        'flair-selector flair-list-item',
-        '[data-testid="flair_picker"] button',
+        'input[type="radio"][name*="flair"]',
+        '[data-testid="flair_picker"] [role="option"]',
+        '[role="radiogroup"] [role="radio"]',
         '[role="listbox"] [role="option"]',
-        '[role="menu"] [role="menuitem"]',
-        '[class*="flair"] [class*="item"]',
-        '[class*="flair"] button',
-        '[class*="FlairPicker"] button',
-        'div[class*="flair"] div[role="button"]',
+        '[class*="FlairPicker"] [role="option"]',
+        '[class*="flair-picker"] li',
+        '[class*="flair-list"] button',
       ];
 
       for (const sel of selectors) {
         const items = document.querySelectorAll(sel);
         if (items.length > 0) {
           (items[0] as HTMLElement).click();
-          return 'main';
+          return sel;
         }
       }
 
-      // Chercher dans les éléments visibles qui ressemblent à des flairs
-      for (const el of document.querySelectorAll('div, span, button, li')) {
-        const style = window.getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden') continue;
-        const cls = el.className?.toLowerCase?.() || '';
-        const role = el.getAttribute('role') || '';
-        if ((cls.includes('flair') || cls.includes('tag-item') || role === 'option' || role === 'menuitem') &&
-            (el as HTMLElement).offsetHeight > 0 && (el as HTMLElement).offsetWidth > 0) {
-          const parent = el.parentElement;
-          if (parent && (parent.className?.toLowerCase?.()?.includes('list') ||
-              parent.className?.toLowerCase?.()?.includes('picker') ||
-              parent.getAttribute('role') === 'listbox' ||
-              parent.getAttribute('role') === 'menu')) {
-            (el as HTMLElement).click();
-            return 'generic';
-          }
-        }
-      }
-
-      // Shadow DOM
+      // Chercher dans le shadow DOM
       for (const root of document.querySelectorAll('*')) {
         if (root.shadowRoot) {
-          for (const el of root.shadowRoot.querySelectorAll('[role="option"], [role="menuitem"], flair-list-item, [class*="flair"]')) {
+          for (const el of root.shadowRoot.querySelectorAll(
+            '[role="option"], [role="radio"], input[type="radio"], flair-list-item'
+          )) {
             if ((el as HTMLElement).offsetHeight > 0) {
               (el as HTMLElement).click();
-              return 'shadow';
+              return 'shadow-flair';
             }
           }
         }
@@ -239,22 +229,42 @@ async function trySelectFlair(page: Page): Promise<boolean> {
       return null;
     });
 
-    if (!flairSelected) return false;
-    await new Promise(r => setTimeout(r, 1000));
+    if (selected) {
+      await new Promise(r => setTimeout(r, 1000));
 
-    // Confirmer la sélection si un bouton "Appliquer" / "Apply" existe
+      // Confirmer : "Appliquer" / "Apply" / "Save"
+      await page.evaluate(() => {
+        for (const btn of document.querySelectorAll('button')) {
+          const txt = (btn as HTMLElement).innerText?.trim().toLowerCase() || '';
+          if (txt === 'appliquer' || txt === 'apply' || txt === 'save' || txt === 'sauvegarder' || txt === 'done') {
+            (btn as HTMLElement).click();
+            return;
+          }
+        }
+      });
+      await new Promise(r => setTimeout(r, 1000));
+      return true;
+    }
+
+    // Étape 4 : si pas de flair picker trouvé, fermer le modal étiquettes s'il est ouvert
     await page.evaluate(() => {
+      // Fermer modal étiquettes si ouvert (cliquer Annuler ou X)
       for (const btn of document.querySelectorAll('button')) {
-        const txt = (btn as HTMLElement).innerText?.toLowerCase() || '';
-        if (txt.includes('appliquer') || txt.includes('apply') || txt.includes('sauvegarder') || txt.includes('save') || txt.includes('done') || txt.includes('terminé')) {
+        const txt = (btn as HTMLElement).innerText?.trim().toLowerCase() || '';
+        if (txt === 'annuler' || txt === 'cancel') {
           (btn as HTMLElement).click();
           return;
         }
       }
+      // Cliquer le X de fermeture
+      for (const btn of document.querySelectorAll('button[aria-label="close"], button[aria-label="fermer"]')) {
+        (btn as HTMLElement).click();
+        return;
+      }
     });
+    await new Promise(r => setTimeout(r, 500));
 
-    await new Promise(r => setTimeout(r, 1000));
-    return true;
+    return false;
   } catch {
     return false;
   }
