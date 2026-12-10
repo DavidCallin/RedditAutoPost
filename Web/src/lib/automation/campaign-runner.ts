@@ -105,7 +105,21 @@ async function trouverBoutonPublier(page: Page, timeout = 20000) {
       const box = await b.boundingBox();
       if (!box || box.width === 0 || box.height === 0) continue;
       const texte = (await b.evaluate(el => (el as HTMLElement).innerText || el.textContent || '')).trim().toLowerCase();
-      if (/^(publier|post|poster)$/.test(texte)) return b;
+      if (!/^(publier|post|poster)$/.test(texte)) continue;
+      const dansModal = await b.evaluate(el => {
+        let parent = el.parentElement;
+        while (parent) {
+          const role = parent.getAttribute('role');
+          const cls = parent.className || '';
+          if (role === 'dialog' || role === 'alertdialog' || cls.includes('modal') || cls.includes('Modal') || cls.includes('overlay') || cls.includes('Overlay') || cls.includes('draft') || cls.includes('Draft')) {
+            return true;
+          }
+          parent = parent.parentElement;
+        }
+        return false;
+      });
+      if (dansModal) continue;
+      return b;
     }
     await new Promise(r => setTimeout(r, 500));
   }
