@@ -75,7 +75,13 @@ async function premierVisible(page: Page, selecteurs: string | string[], timeout
 async function saisir(page: Page, selecteurs: string | string[], texte: string, delai: number, timeout: number) {
   const champ = await premierVisible(page, selecteurs, timeout);
   await champ.evaluate(el => (el as HTMLElement).scrollIntoView({ block: 'center' }));
-  await champ.focus();
+  await champ.click();
+  await new Promise(r => setTimeout(r, 500));
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');
+  await new Promise(r => setTimeout(r, 200));
   await page.keyboard.type(texte, { delay: delai });
 }
 
