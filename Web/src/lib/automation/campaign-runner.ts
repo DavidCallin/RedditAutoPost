@@ -366,6 +366,12 @@ export async function postToSubreddit(
     await dismissPopups(page);
     await delay(500, 1000);
 
+    // Détection anti-bot avant de remplir le formulaire
+    const bodyCheck = await page.evaluate(() => document.body.innerText || '');
+    if (bodyCheck.includes('pas un robot') || bodyCheck.includes('not a robot') || bodyCheck.includes('activité automatisée') || bodyCheck.includes('automated activity')) {
+      throw new Error('⚠ Reddit a détecté une activité automatisée (anti-bot). Intervention manuelle requise : ouvrir Reddit dans un navigateur et confirmer le CAPTCHA, ou enregistrer le compte sur reddit.com/prefs/apps');
+    }
+
     await saisir(page, SEL_TITRE, title, 20, 30000);
     await delay(500, 1000);
 
@@ -412,8 +418,14 @@ export async function postToSubreddit(
           break;
         }
 
-        // Cliquer sur "Oui, j'ai plus de 18 ans" si modal "Contenu sensible"
         const pageText = await page.evaluate(() => document.body.innerText || '');
+
+        // Détection anti-bot / CAPTCHA — arrêt immédiat
+        if (pageText.includes('pas un robot') || pageText.includes('not a robot') || pageText.includes('activité automatisée') || pageText.includes('automated activity')) {
+          throw new Error('⚠ Reddit a détecté une activité automatisée (anti-bot). Intervention manuelle requise : ouvrir Reddit dans un navigateur et confirmer le CAPTCHA, ou enregistrer le compte sur reddit.com/prefs/apps');
+        }
+
+        // Cliquer sur "Oui, j'ai plus de 18 ans" si modal "Contenu sensible"
         if (pageText.includes('Contenu sensible') || pageText.includes('Sensitive content') || pageText.includes('plus de 18') || pageText.includes('over 18')) {
           await page.evaluate(() => {
             for (const btn of document.querySelectorAll('button')) {
