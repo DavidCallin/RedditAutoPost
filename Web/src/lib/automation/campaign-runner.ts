@@ -412,20 +412,20 @@ export async function postToSubreddit(
           break;
         }
 
-        // Cliquer sur "Oui, j'ai plus de 18 ans" / age verification NSFW
-        await page.evaluate(() => {
-          for (const btn of document.querySelectorAll('button')) {
-            const txt = (btn as HTMLElement).innerText?.trim().toLowerCase() || '';
-            if (txt.includes('plus de 18') || txt.includes('over 18') || txt.includes('i am over') || txt.includes('yes') || txt.includes('continuer') || txt.includes('continue')) {
-              const modal = btn.closest('[role="dialog"], [class*="modal"], [class*="Modal"]');
-              const modalTxt = modal?.textContent?.toLowerCase() || '';
-              if (modalTxt.includes('sensible') || modalTxt.includes('mature') || modalTxt.includes('nsfw') || modalTxt.includes('18') || modalTxt.includes('adult')) {
+        // Cliquer sur "Oui, j'ai plus de 18 ans" si modal "Contenu sensible"
+        const pageText = await page.evaluate(() => document.body.innerText || '');
+        if (pageText.includes('Contenu sensible') || pageText.includes('Sensitive content') || pageText.includes('plus de 18') || pageText.includes('over 18')) {
+          await page.evaluate(() => {
+            for (const btn of document.querySelectorAll('button')) {
+              const txt = (btn as HTMLElement).innerText?.trim() || '';
+              if (txt.includes('plus de 18') || txt.includes('over 18') || txt.includes('I am over')) {
                 (btn as HTMLElement).click();
                 return;
               }
             }
-          }
-        });
+          });
+          await new Promise(r => setTimeout(r, 1500));
+        }
 
         await new Promise(r => setTimeout(r, 500));
       }
