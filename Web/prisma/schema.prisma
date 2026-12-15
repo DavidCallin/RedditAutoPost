@@ -79,6 +79,7 @@ model Campaign {
   title       String    @default("")
   content     String    @default("")
   url         String    @default("")
+  imagePath   String    @default("")
   targetCount Int       @default(3)
   mode        String    @default("manual")
   scheduledAt DateTime?

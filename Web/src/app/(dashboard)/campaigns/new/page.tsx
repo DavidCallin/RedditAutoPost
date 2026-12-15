@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
-  CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2,
+  CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2, Upload, X, Image as ImageIcon,
 } from 'lucide-react';
 
 interface TrackedSubreddit {
@@ -45,6 +45,9 @@ export default function NewCampaignPage() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
+  const [imagePath, setImagePath] = useState('');
+  const [imagePreview, setImagePreview] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [mode, setMode] = useState('manual');
 
   useEffect(() => {
@@ -90,6 +93,34 @@ export default function NewCampaignPage() {
     try { return JSON.parse(json); } catch { return fallback; }
   }
 
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', file);
+      const res = await fetch('/api/campaigns/upload-image', { method: 'POST', body: formData });
+      if (res.ok) {
+        const data = await res.json();
+        setImagePath(data.imagePath);
+        setImagePreview(URL.createObjectURL(file));
+      } else {
+        const data = await res.json();
+        setError(data.error || "Erreur lors de l'upload");
+      }
+    } catch {
+      setError("Erreur lors de l'upload de l'image");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function removeImage() {
+    setImagePath('');
+    setImagePreview('');
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) { setError('Le nom est requis'); return; }
@@ -108,6 +139,7 @@ export default function NewCampaignPage() {
           title,
           content,
           url,
+          imagePath,
           mode,
           subredditIds: Array.from(selectedSubs),
         }),
@@ -296,6 +328,42 @@ export default function NewCampaignPage() {
                 type="url"
                 placeholder="https://example.com"
               />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Image (pour posts image)</label>
+              {imagePreview ? (
+                <div className="relative inline-block">
+                  <img src={imagePreview} alt="Aperçu" className="max-h-48 rounded-lg border" />
+                  <button
+                    type="button"
+                    onClick={removeImage}
+                    className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 hover:opacity-80"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ) : (
+                <label className="flex items-center justify-center w-full h-32 border-2 border-dashed border-muted-foreground/30 rounded-lg cursor-pointer hover:border-primary/50 transition-colors">
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                    {uploading ? (
+                      <Loader2 className="h-6 w-6 animate-spin" />
+                    ) : (
+                      <>
+                        <ImageIcon className="h-8 w-8" />
+                        <span className="text-sm">Cliquer pour choisir une image</span>
+                        <span className="text-xs">JPG, PNG, GIF, WEBP — 20 Mo max</span>
+                      </>
+                    )}
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                    disabled={uploading}
+                  />
+                </label>
+              )}
             </div>
           </CardContent>
         </Card>

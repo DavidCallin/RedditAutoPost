@@ -355,10 +355,12 @@ export async function postToSubreddit(
   title: string,
   content: string,
   url: string,
-  type: string
+  type: string,
+  imagePath?: string
 ): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string }> {
   try {
-    const submitType = type === 'link' && url ? 'LINK' : 'TEXT';
+    const isImage = type === 'image' && imagePath;
+    const submitType = isImage ? 'IMAGE' : (type === 'link' && url ? 'LINK' : 'TEXT');
     const submitUrl = `https://www.reddit.com/r/${subredditName}/submit?type=${submitType}`;
     await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await delay(2000, 4000);
@@ -375,7 +377,16 @@ export async function postToSubreddit(
     await saisir(page, SEL_TITRE, title, 20, 30000);
     await delay(500, 1000);
 
-    if (submitType === 'LINK' && url) {
+    if (isImage && imagePath) {
+      // Upload image via input[type="file"]
+      const fileInput = await page.$('pierce/input[type="file"]');
+      if (fileInput) {
+        await (fileInput as any).uploadFile(imagePath);
+        await delay(3000, 5000);
+      } else {
+        throw new Error('Champ upload image introuvable sur la page de soumission Reddit');
+      }
+    } else if (submitType === 'LINK' && url) {
       await saisir(page, SEL_LIEN, url, 10, 20000);
     } else if (content) {
       await saisir(page, SEL_CORPS, content, 10, 20000);
@@ -507,10 +518,11 @@ function adaptTitle(baseTitle: string, subreddit: any): string {
   return title.trim().slice(0, 300);
 }
 
-function getPostType(campaignUrl: string, subreddit: any): string {
+function getPostType(campaignUrl: string, campaignImagePath: string, subreddit: any): string {
   const subType = subreddit.postType || 'any';
   if (subType === 'link') return 'link';
   if (subType === 'self') return 'text';
+  if (campaignImagePath) return 'image';
   return campaignUrl ? 'link' : 'text';
 }
 
@@ -588,7 +600,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
       }
 
       const adaptedTitle = adaptTitle(campaign.title, sub);
-      const postType = getPostType(campaign.url, sub);
+      const postType = getPostType(campaign.url, campaign.imagePath, sub);
 
       const publication = await prisma.publication.create({
         data: {
@@ -619,6 +631,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         campaign.content,
         campaign.url,
         postType,
+        campaign.imagePath,
       );
 
       await prisma.publication.update({
