@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Radar, Users, TrendingUp, Clock, Trash2, Plus, Eye, ArrowUp,
-  Search, Shield, FileText, AlertTriangle, Loader2, CheckCircle2,
+  Search, Shield, FileText, AlertTriangle, Loader2, CheckCircle2, Zap,
 } from 'lucide-react';
 
 interface Snapshot {
@@ -51,6 +51,23 @@ interface SearchResult {
   alreadyTracked: boolean;
 }
 
+interface AutoResult {
+  name: string;
+  subscribers: number;
+  isNsfw: boolean;
+  postsLast24h: number;
+  status: 'created' | 'reactivated' | 'already' | 'not_found' | 'error';
+  error?: string;
+}
+
+const AUTO_STATUS: Record<AutoResult['status'], { label: string; variant: 'success' | 'secondary' | 'destructive' }> = {
+  created: { label: 'Ajouté', variant: 'success' },
+  reactivated: { label: 'Réactivé', variant: 'success' },
+  already: { label: 'Déjà suivi', variant: 'secondary' },
+  not_found: { label: 'Inaccessible', variant: 'destructive' },
+  error: { label: 'Erreur', variant: 'destructive' },
+};
+
 export default function TrackingPage() {
   const [watches, setWatches] = useState<Watch[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,6 +81,13 @@ export default function TrackingPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [showSearch, setShowSearch] = useState(false);
+
+  const [autoKeywords, setAutoKeywords] = useState('');
+  const [autoCount, setAutoCount] = useState(3);
+  const [autoNsfw, setAutoNsfw] = useState<'all' | 'nsfw' | 'sfw'>('all');
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoError, setAutoError] = useState('');
+  const [autoResults, setAutoResults] = useState<AutoResult[]>([]);
 
   const fetchWatches = useCallback(async () => {
     try {
@@ -145,6 +169,33 @@ export default function TrackingPage() {
     }
   }
 
+  async function handleAutoTrack(e: React.FormEvent) {
+    e.preventDefault();
+    if (autoKeywords.trim().length < 2) return;
+    setAutoRunning(true);
+    setAutoError('');
+    setAutoResults([]);
+    try {
+      const res = await fetch('/api/tracking/auto', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keywords: autoKeywords, count: autoCount, nsfwFilter: autoNsfw }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAutoResults(data.results);
+        if (data.results.length === 0) setAutoError('Aucun subreddit trouvé pour ces mots-clés.');
+        await fetchWatches();
+      } else {
+        setAutoError(data.error || 'Erreur');
+      }
+    } catch {
+      setAutoError('Erreur de connexion');
+    } finally {
+      setAutoRunning(false);
+    }
+  }
+
   async function handleRemove(id: string) {
     await fetch(`/api/tracking/${id}`, { method: 'DELETE' });
     setWatches(prev => prev.filter(w => w.id !== id));
@@ -211,6 +262,101 @@ export default function TrackingPage() {
           Suivi automatique de l&apos;activité, croissance, tendances et règles de publication
         </p>
       </div>
+
+      {/* Suivi automatique par mots-clés */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Zap className="h-5 w-5" />
+            Suivi automatique par mots-clés
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Cherche les subreddits liés aux mots-clés et suit automatiquement les plus grands et les plus actifs
+            (classement : abonnés + posts des dernières 24h).
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form onSubmit={handleAutoTrack} className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Mots-clés</label>
+              <Input
+                placeholder="ex: redhead, ginger, bangs (séparés par des virgules)"
+                value={autoKeywords}
+                onChange={e => setAutoKeywords(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-wrap gap-3 items-end">
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Nombre de subreddits</label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={autoCount}
+                  onChange={e => setAutoCount(Math.min(Math.max(parseInt(e.target.value, 10) || 1, 1), 20))}
+                  className="w-28"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Contenu</label>
+                <select
+                  value={autoNsfw}
+                  onChange={e => setAutoNsfw(e.target.value as 'all' | 'nsfw' | 'sfw')}
+                  className="flex h-9 rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="all">Tous</option>
+                  <option value="nsfw">NSFW uniquement</option>
+                  <option value="sfw">SFW uniquement</option>
+                </select>
+              </div>
+              <Button type="submit" disabled={autoRunning || autoKeywords.trim().length < 2}>
+                {autoRunning ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
+                {autoRunning ? 'Recherche et analyse...' : `Trouver et suivre les ${autoCount} meilleurs`}
+              </Button>
+            </div>
+            {autoRunning && (
+              <p className="text-xs text-muted-foreground">
+                Recherche, mesure de l&apos;activité puis récupération des règles : compter environ 30 s à 1 min.
+              </p>
+            )}
+          </form>
+          {autoError && <p className="text-sm text-destructive">{autoError}</p>}
+
+          {autoResults.length > 0 && (
+            <div className="rounded-lg border overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/50">
+                  <tr>
+                    <th className="text-left p-2 font-medium">#</th>
+                    <th className="text-left p-2 font-medium">Subreddit</th>
+                    <th className="text-right p-2 font-medium">Abonnés</th>
+                    <th className="text-right p-2 font-medium">Posts/24h</th>
+                    <th className="text-center p-2 font-medium">Statut</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {autoResults.map((r, i) => (
+                    <tr key={r.name} className="border-b last:border-0">
+                      <td className="p-2 text-muted-foreground">{i + 1}</td>
+                      <td className="p-2 font-medium">
+                        r/{r.name}
+                        {r.isNsfw && <Badge variant="destructive" className="ml-2 text-[10px]">NSFW</Badge>}
+                      </td>
+                      <td className="p-2 text-right font-mono">{r.subscribers.toLocaleString('fr-FR')}</td>
+                      <td className="p-2 text-right font-mono">{r.postsLast24h >= 100 ? '100+' : r.postsLast24h}</td>
+                      <td className="p-2 text-center">
+                        <Badge variant={AUTO_STATUS[r.status].variant} title={r.error}>
+                          {AUTO_STATUS[r.status].label}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Ajouter un subreddit directement */}
       <Card>

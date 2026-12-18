@@ -121,7 +121,7 @@ export async function updateSubredditRules(subredditId: string, info: SubredditI
 export async function searchSubreddits(page: Page, keywords: string, limit = 25): Promise<Array<{ name: string; subscribers: number; isNsfw: boolean; description: string }>> {
   const results = await page.evaluate(async (q, lim) => {
     try {
-      const r = await fetch(`/subreddits/search.json?q=${encodeURIComponent(q)}&limit=${lim}`, { credentials: 'include' });
+      const r = await fetch(`/subreddits/search.json?q=${encodeURIComponent(q)}&limit=${lim}&include_over_18=on`, { credentials: 'include' });
       if (r.status !== 200) return [];
       const data = await r.json();
       return (data?.data?.children || []).map((c: any) => ({
