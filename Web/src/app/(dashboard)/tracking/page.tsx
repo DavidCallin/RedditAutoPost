@@ -53,6 +53,35 @@ interface SearchResult {
   alreadyTracked: boolean;
 }
 
+/** Détail d'une erreur Reddit renvoyé par l'API (voir RedditError.versJson) */
+interface DetailErreur {
+  error: string;
+  resume?: string;
+  requete?: string;
+  reponse?: string;
+  conseil?: string;
+}
+
+/** Erreur lisible : ce qui s'est passé, la réponse de Reddit, quoi faire */
+function ErreurReddit({ erreur }: { erreur: DetailErreur | null }) {
+  if (!erreur) return null;
+  if (!erreur.conseil) return <p className="text-sm text-destructive">{erreur.error}</p>;
+  return (
+    <div className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm" role="alert">
+      <p className="flex items-start gap-2 font-medium text-destructive">
+        <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+        <span>{erreur.error.startsWith('Recherche interrompue') ? 'Recherche interrompue : ' : ''}{erreur.resume}</span>
+      </p>
+      {erreur.reponse && (
+        <p className="text-muted-foreground">
+          Réponse de Reddit : <span className="italic">« {erreur.reponse} »</span>
+        </p>
+      )}
+      <p><span className="font-medium">À faire :</span> {erreur.conseil}</p>
+    </div>
+  );
+}
+
 interface CompteReddit {
   id: string;
   username: string;
@@ -93,7 +122,7 @@ export default function TrackingPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
+  const [searchError, setSearchError] = useState<DetailErreur | null>(null);
   const [showSearch, setShowSearch] = useState(false);
 
   const [autoKeywords, setAutoKeywords] = useState('');
@@ -102,7 +131,7 @@ export default function TrackingPage() {
   const [autoPromo, setAutoPromo] = useState<FiltrePromo>('all');
   const [autoRejetes, setAutoRejetes] = useState<Array<{ name: string; subscribers: number; promo?: NiveauPromo; promoRaison?: string }>>([]);
   const [autoRunning, setAutoRunning] = useState(false);
-  const [autoError, setAutoError] = useState('');
+  const [autoError, setAutoError] = useState<DetailErreur | null>(null);
   const [autoResults, setAutoResults] = useState<AutoResult[]>([]);
   const [autoAlerte, setAutoAlerte] = useState('');
   const [autoActiviteIncomplete, setAutoActiviteIncomplete] = useState(false);
@@ -197,7 +226,7 @@ export default function TrackingPage() {
     e.preventDefault();
     if (!searchQuery.trim() || searchQuery.trim().length < 2) return;
     setSearching(true);
-    setSearchError('');
+    setSearchError(null);
     setSearchResults([]);
     try {
       const res = await fetch(`/api/tracking/search?q=${encodeURIComponent(searchQuery.trim())}${compteId ? `&accountId=${encodeURIComponent(compteId)}` : ''}`);
@@ -205,10 +234,10 @@ export default function TrackingPage() {
         setSearchResults(await res.json());
       } else {
         const data = await res.json();
-        setSearchError(data.error || 'Erreur de recherche');
+        setSearchError({ ...data, error: data.error || 'Erreur de recherche' });
       }
     } catch {
-      setSearchError('Erreur de connexion');
+      setSearchError({ error: 'Erreur de connexion' });
     } finally {
       setSearching(false);
     }
@@ -218,7 +247,7 @@ export default function TrackingPage() {
     e.preventDefault();
     if (autoKeywords.trim().length < 2) return;
     setAutoRunning(true);
-    setAutoError('');
+    setAutoError(null);
     setAutoResults([]);
     setAutoRejetes([]);
     setAutoAlerte('');
@@ -236,16 +265,16 @@ export default function TrackingPage() {
         setAutoAlerte(data.alerte || '');
         setAutoActiviteIncomplete(!!data.activiteIncomplete);
         if (data.results.length === 0) {
-          setAutoError(autoPromo !== 'all'
+          setAutoError({ error: autoPromo !== 'all'
             ? 'Aucun subreddit compatible avec la promo trouvé pour ces mots-clés (essayez d\'autres mots-clés ou un filtre moins strict).'
-            : 'Aucun subreddit trouvé pour ces mots-clés.');
+            : 'Aucun subreddit trouvé pour ces mots-clés.' });
         }
         await fetchWatches();
       } else {
-        setAutoError(data.error || 'Erreur');
+        setAutoError({ ...data, error: data.error || 'Erreur' });
       }
     } catch {
-      setAutoError('Erreur de connexion');
+      setAutoError({ error: 'Erreur de connexion' });
     } finally {
       setAutoRunning(false);
     }
@@ -427,7 +456,7 @@ export default function TrackingPage() {
               </p>
             )}
           </form>
-          {autoError && <p className="text-sm text-destructive">{autoError}</p>}
+          <ErreurReddit erreur={autoError} />
 
           {autoAlerte && (
             <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -548,7 +577,7 @@ export default function TrackingPage() {
                     {searching ? 'Recherche...' : 'Chercher'}
                   </Button>
                 </form>
-                {searchError && <p className="text-sm text-destructive">{searchError}</p>}
+                <ErreurReddit erreur={searchError} />
 
                 {searchResults.length > 0 && (
                   <div className="rounded-lg border overflow-auto max-h-80">

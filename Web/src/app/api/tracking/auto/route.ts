@@ -62,7 +62,7 @@ export async function POST(req: Request) {
         },
       });
       return NextResponse.json(
-        { error: `Recherche interrompue : ${err.message}`, code: err.code, httpStatus: err.status },
+        { ...err.versJson(), error: `Recherche interrompue : ${err.message}` },
         { status: err.code === 'rate_limited' ? 429 : 502 },
       );
     }

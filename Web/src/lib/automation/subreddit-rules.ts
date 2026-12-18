@@ -25,31 +25,93 @@ export interface SubredditInfo {
 // ─── Requêtes JSON Reddit avec gestion des erreurs et des limites ─────
 
 export type CodeErreurReddit =
-  | 'rate_limited' | 'unauthorized' | 'forbidden' | 'blocked' | 'nsfw_gate'
+  | 'rate_limited' | 'unauthorized' | 'login_required' | 'challenge' | 'forbidden' | 'blocked' | 'nsfw_gate'
   | 'not_found' | 'private' | 'server' | 'network';
 
+/** Ce qui s'est passé */
 export const MESSAGES_ERREUR_REDDIT: Record<CodeErreurReddit, string> = {
-  rate_limited: 'Limité par Reddit (trop de requêtes) : réessayez dans 10 à 15 minutes',
-  unauthorized: 'Session Reddit non valide : reconnectez le compte (page Comptes)',
-  forbidden: 'Accès refusé par Reddit (session, IP ou anti-bot)',
-  blocked: 'Bloqué par Reddit (page anti-bot au lieu des données) : ouvrez Reddit dans le navigateur du compte pour valider',
-  nsfw_gate: 'Vérification d\'âge Reddit : activez « Afficher le contenu pour adultes (NSFW) » dans les préférences du compte Reddit',
+  rate_limited: 'Limité par Reddit (trop de requêtes)',
+  unauthorized: 'Session Reddit refusée',
+  login_required: 'Reddit demande de se connecter',
+  challenge: 'Reddit demande une vérification anti-robot',
+  forbidden: 'Accès refusé par Reddit',
+  blocked: 'Bloqué par la protection anti-bot de Reddit',
+  nsfw_gate: 'Vérification d\'âge Reddit (contenu adulte masqué)',
   not_found: 'Subreddit introuvable ou banni',
   private: 'Subreddit privé ou en quarantaine',
   server: 'Reddit indisponible (erreur serveur)',
   network: 'Erreur réseau vers Reddit',
 };
 
+/** Quoi faire */
+export const CONSEILS_ERREUR_REDDIT: Record<CodeErreurReddit, string> = {
+  rate_limited: 'attendez 10 à 15 minutes, puis relancez avec 1 ou 2 mots-clés et 3 subreddits.',
+  unauthorized: 'Comptes → Vérifier ; si le compte est déconnecté, Connexion auto.',
+  login_required: 'la session de ce compte n\'est plus reconnue : Comptes → Vérifier, puis Connexion auto (ou connectez-vous dans Comptes → Navigateur).',
+  challenge: 'Comptes → Navigateur, ouvrez old.reddit.com, validez la vérification, puis relancez.',
+  forbidden: 'Comptes → Vérifier la session ; si elle est bonne, attendez 30 minutes avant de relancer.',
+  blocked: 'blocage temporaire (IP ou rythme des requêtes) : attendez 30 à 60 minutes sans lancer de recherche, coupez le VPN s\'il y en a un, puis relancez petit (1 à 2 mots-clés). Si ça persiste, essayez un autre compte.',
+  nsfw_gate: 'sur Reddit, avec ce compte : Paramètres → Préférences → activez « Afficher le contenu pour adultes (NSFW) ».',
+  not_found: 'rien à faire, ce subreddit est ignoré.',
+  private: 'rien à faire, ce subreddit est ignoré.',
+  server: 'réessayez dans quelques minutes.',
+  network: 'vérifiez la connexion Internet de la machine qui fait tourner l\'app.',
+};
+
 /** Erreurs qui touchent toutes les requêtes (inutile de continuer la série) */
-export const ERREURS_SYSTEMIQUES: CodeErreurReddit[] = ['rate_limited', 'unauthorized', 'blocked', 'nsfw_gate'];
+export const ERREURS_SYSTEMIQUES: CodeErreurReddit[] = ['rate_limited', 'unauthorized', 'login_required', 'challenge', 'blocked', 'nsfw_gate'];
 
 /** Erreurs propres à un subreddit (les autres peuvent fonctionner) */
 export const ERREURS_SUBREDDIT: CodeErreurReddit[] = ['not_found', 'private'];
 
+/** « /r/redheads/about/rules.json » → « règles de r/redheads » */
+export function decrireRequete(chemin: string): string {
+  let m = chemin.match(/^\/subreddits\/search\.json\?q=([^&]*)/);
+  if (m) return `la recherche « ${decodeURIComponent(m[1].replace(/\+/g, ' '))} »`;
+  m = chemin.match(/^\/api\/v1\/([^/]+)\/post_requirements/);
+  if (m) return `la lecture des exigences de publication de r/${m[1]}`;
+  m = chemin.match(/^\/r\/([^/]+)\/(.+)$/);
+  if (m) {
+    const [, sub, reste] = m;
+    if (reste.startsWith('about/rules')) return `la lecture des règles de r/${sub}`;
+    if (reste.startsWith('about')) return `la lecture des infos de r/${sub}`;
+    if (reste.startsWith('new')) return `la mesure de l'activité de r/${sub}`;
+    if (reste.includes('flair')) return `la lecture des flairs de r/${sub}`;
+    return `la requête sur r/${sub}`;
+  }
+  return `la requête ${chemin.split('?')[0]}`;
+}
+
 export class RedditError extends Error {
-  constructor(public code: CodeErreurReddit, public status: number, detail = '') {
-    super(`${MESSAGES_ERREUR_REDDIT[code]}${status ? ` (HTTP ${status})` : ''}${detail ? ` — ${detail}` : ''}`);
+  /** Requête concernée, en clair */
+  requete: string;
+  /** Début du texte renvoyé par Reddit (page anti-bot, message d'erreur…) */
+  reponse: string;
+  /** Marche à suivre */
+  conseil: string;
+
+  constructor(public code: CodeErreurReddit, public status: number, infos: { chemin?: string; reponse?: string; detail?: string } = {}) {
+    const requete = infos.chemin ? decrireRequete(infos.chemin) : '';
+    const reponse = (infos.reponse || infos.detail || '').trim();
+    const conseil = CONSEILS_ERREUR_REDDIT[code];
+    super(
+      `${MESSAGES_ERREUR_REDDIT[code]}${status ? ` (HTTP ${status})` : ''}${requete ? ` pendant ${requete}` : ''}`
+      + `${reponse ? ` — réponse de Reddit : « ${reponse} »` : ''} → À faire : ${conseil}`,
+    );
     this.name = 'RedditError';
+    this.requete = requete;
+    this.reponse = reponse;
+    this.conseil = conseil;
+  }
+
+  /** Version courte (sans la réponse ni le conseil) */
+  get resume(): string {
+    return `${MESSAGES_ERREUR_REDDIT[this.code]}${this.status ? ` (HTTP ${this.status})` : ''}${this.requete ? ` pendant ${this.requete}` : ''}`;
+  }
+
+  /** Champs à renvoyer au navigateur */
+  versJson() {
+    return { error: this.message, code: this.code, httpStatus: this.status, resume: this.resume, requete: this.requete, reponse: this.reponse, conseil: this.conseil };
   }
 }
 
@@ -57,7 +119,10 @@ interface ReponseBrute {
   status: number;
   data: any;
   url: string;
+  /** Texte de la page en minuscules (pour reconnaître le type de blocage) */
   extrait: string;
+  /** Début lisible de la page (titre + texte, sans balises) */
+  lisible: string;
   retryAfter: number | null;
   remaining: number | null;
   reset: number | null;
@@ -76,16 +141,38 @@ async function requeteBrute(page: Page, chemin: string): Promise<ReponseBrute> {
       const texte = await r.text();
       let data: any = null;
       try { data = JSON.parse(texte); } catch { data = null; }
+      let lisible = '';
+      if (!data && texte) {
+        try {
+          const doc = new DOMParser().parseFromString(texte, 'text/html');
+          doc.querySelectorAll('script, style, noscript, svg').forEach(e => e.remove());
+          const titre = (doc.title || '').trim();
+          const corps = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+          lisible = (titre && !corps.startsWith(titre) ? `${titre} — ${corps}` : corps || titre).slice(0, 240);
+        } catch {
+          lisible = texte.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+        }
+      }
       return {
         status: r.status, data, url: r.url,
-        extrait: data ? '' : texte.slice(0, 600).toLowerCase(),
+        extrait: data ? '' : `${lisible} ${texte.slice(0, 3000)}`.toLowerCase(),
+        lisible,
         retryAfter: entetes['retry-after'], remaining: entetes['x-ratelimit-remaining'], reset: entetes['x-ratelimit-reset'],
         erreurReseau: '',
       };
     } catch (e) {
-      return { status: 0, data: null, url: p, extrait: '', retryAfter: null, remaining: null, reset: null, erreurReseau: String(e) };
+      return { status: 0, data: null, url: p, extrait: '', lisible: '', retryAfter: null, remaining: null, reset: null, erreurReseau: String(e) };
     }
   }, chemin);
+}
+
+/** Type de page renvoyée à la place des données (anti-bot, connexion, vérification…) */
+function classerPage(url: string, extrait: string): CodeErreurReddit | null {
+  if (/over18/.test(url) || /over18|are you over 18|over 18 to view|adult content|mature content/.test(extrait)) return 'nsfw_gate';
+  if (/network security|whoa there|pardner|too many requests|request has been blocked|you('|’)ve been blocked/.test(extrait)) return 'blocked';
+  if (/captcha|are you a robot|are you human|not a robot|verify you are|human verification|challenge-platform|cf-challenge/.test(extrait)) return 'challenge';
+  if (/log ?in to|sign ?in to|please log ?in|se connecter|connectez-vous/.test(extrait)) return 'login_required';
+  return null;
 }
 
 /** Code d'erreur d'une réponse, ou null si elle est exploitable. */
@@ -97,16 +184,13 @@ export function classerReponse(rep: { status: number; data: any; url: string; ex
     const raison = String(rep.data?.reason || '').toLowerCase();
     if (raison === 'private' || raison === 'quarantined' || raison === 'gold_only') return 'private';
     if (raison === 'banned') return 'not_found';
-    if (!rep.data) return 'blocked';
+    if (!rep.data) return classerPage(rep.url, rep.extrait) ?? 'blocked';
     return 'forbidden';
   }
   if (rep.status === 404) return 'not_found';
   if (rep.status >= 500) return 'server';
-  if (rep.status !== 200) return 'forbidden';
-  if (!rep.data) {
-    if (/over18/.test(rep.url) || /over18|are you over 18|adult content/.test(rep.extrait)) return 'nsfw_gate';
-    return 'blocked';
-  }
+  if (rep.status !== 200) return rep.data ? 'forbidden' : (classerPage(rep.url, rep.extrait) ?? 'forbidden');
+  if (!rep.data) return classerPage(rep.url, rep.extrait) ?? 'blocked';
   return null;
 }
 
@@ -141,7 +225,11 @@ export async function redditJson<T = any>(page: Page, chemin: string): Promise<T
       await pause(5000);
       continue;
     }
-    throw new RedditError(code, rep.status, rep.erreurReseau);
+    // Message d'erreur JSON de Reddit (ex. {"message": "Forbidden", "reason": …}) ou texte de la page
+    const reponseJson = rep.data && (rep.data.message || rep.data.reason || rep.data.error)
+      ? [rep.data.message, rep.data.reason, rep.data.explanation].filter(Boolean).join(' · ')
+      : '';
+    throw new RedditError(code, rep.status, { chemin, reponse: rep.lisible || reponseJson, detail: rep.erreurReseau });
   }
 }
 

@@ -53,7 +53,7 @@ export async function GET(req: Request) {
     return NextResponse.json(enriched);
   } catch (err) {
     if (err instanceof RedditError) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.code === 'rate_limited' ? 429 : 502 });
+      return NextResponse.json(err.versJson(), { status: err.code === 'rate_limited' ? 429 : 502 });
     }
     return NextResponse.json({ error: `Erreur: ${String(err)}` }, { status: 500 });
   } finally {
