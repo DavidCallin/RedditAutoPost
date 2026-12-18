@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
+import { toMs, MAX_DURATION_MS } from '@/lib/duration';
 
 async function requireAuth() {
   const session = await auth();
@@ -184,12 +185,40 @@ export async function getAppSettings() {
 
 export async function updateAppSettings(formData: FormData) {
   await requireSuperAdmin();
-  const entries = Array.from(formData.entries());
-  for (const [key, value] of entries) {
+  const values = new Map<string, string>();
+
+  for (const [rawKey, rawValue] of formData.entries()) {
+    if (typeof rawValue !== 'string' || rawKey.startsWith('$')) continue;
+    if (rawKey.endsWith('__unit')) continue;
+
+    // Champ durée : « clé__value » + « clé__unit » → millisecondes
+    if (rawKey.endsWith('__value')) {
+      const key = rawKey.slice(0, -'__value'.length);
+      const num = parseFloat(rawValue.replace(',', '.'));
+      if (rawValue.trim() === '' || !Number.isFinite(num) || num < 0) {
+        values.set(key, '');
+      } else {
+        const unit = (formData.get(`${key}__unit`) as string) || 'ms';
+        values.set(key, String(Math.min(toMs(num, unit), MAX_DURATION_MS)));
+      }
+      continue;
+    }
+
+    values.set(rawKey, rawValue);
+  }
+
+  // Le délai maximum ne peut pas être inférieur au minimum
+  const min = parseInt(values.get('automation.delayMin') || '', 10);
+  const max = parseInt(values.get('automation.delayMax') || '', 10);
+  if (Number.isFinite(min) && Number.isFinite(max) && max < min) {
+    values.set('automation.delayMax', String(min));
+  }
+
+  for (const [key, value] of values) {
     await prisma.setting.upsert({
       where: { key },
-      update: { value: value as string },
-      create: { key, value: value as string },
+      update: { value },
+      create: { key, value },
     });
   }
   revalidatePath('/admin/settings');

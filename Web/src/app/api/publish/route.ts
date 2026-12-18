@@ -5,6 +5,25 @@ import { launchBrowser } from '@/lib/automation/browser';
 import { registerBrowser } from '@/lib/automation/browser-registry';
 import { postToSubreddit } from '@/lib/automation/campaign-runner';
 
+const QUICK_CAMPAIGN_NAME = 'Publications rapides';
+
+/** Campagne technique qui regroupe les publications faites depuis la page « Publier » */
+async function getQuickPublishCampaign(userId: string) {
+  const existing = await prisma.campaign.findFirst({
+    where: { userId, name: QUICK_CAMPAIGN_NAME, mode: 'quick', deletedAt: null },
+  });
+  if (existing) return existing;
+  return prisma.campaign.create({
+    data: {
+      name: QUICK_CAMPAIGN_NAME,
+      description: 'Créée automatiquement : regroupe les publications faites depuis la page Publier.',
+      mode: 'quick',
+      status: 'completed',
+      userId,
+    },
+  });
+}
+
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
@@ -64,6 +83,40 @@ export async function POST(req: Request) {
 
     if (!dbSubreddit) {
       dbSubreddit = await prisma.subreddit.create({ data: { name: subredditName } });
+    }
+
+    // Enregistrer la publication pour qu'elle soit suivie dans Performances
+    try {
+      const quickCampaign = await getQuickPublishCampaign(session.user.id);
+      const post = await prisma.post.create({
+        data: {
+          name: `Publication rapide r/${subredditName}`,
+          title,
+          content: content || '',
+          url: url || '',
+          type: type || 'text',
+          nsfw: nsfw === true,
+          isDraft: false,
+          campaignId: quickCampaign.id,
+          userId: session.user.id,
+        },
+      });
+      await prisma.publication.create({
+        data: {
+          campaignId: quickCampaign.id,
+          postId: post.id,
+          subredditId: dbSubreddit.id,
+          accountId: account.id,
+          status: result.success ? 'published' : 'failed',
+          publishedUrl: result.publishedUrl,
+          error: result.error,
+          screenshotPath: result.screenshotPath,
+          operationId: `quick-${dbSubreddit.id}-${Date.now()}`,
+          executedAt: new Date(),
+        },
+      });
+    } catch {
+      // non bloquant : la publication Reddit a eu lieu
     }
 
     await prisma.executionLog.create({

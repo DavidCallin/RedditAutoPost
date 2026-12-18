@@ -10,6 +10,7 @@ import {
   ExternalLink, Loader2, ChevronDown, ChevronUp, Info,
 } from 'lucide-react';
 import Link from 'next/link';
+import { CampaignLiveBanner, type LiveProgress } from '@/components/CampaignLiveBanner';
 
 interface Publication {
   id: string;
@@ -81,12 +82,17 @@ export default function CampaignDetailPage() {
   const [data, setData] = useState<CampaignDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [expandedScreenshots, setExpandedScreenshots] = useState<Set<string>>(new Set());
+  const [progress, setProgress] = useState<LiveProgress | null>(null);
 
   useEffect(() => {
     async function load() {
       try {
-        const res = await fetch(`/api/campaigns/${id}/logs`);
+        const [res, statusRes] = await Promise.all([
+          fetch(`/api/campaigns/${id}/logs`),
+          fetch(`/api/campaigns/${id}/status`),
+        ]);
         if (res.ok) setData(await res.json());
+        if (statusRes.ok) setProgress(await statusRes.json());
       } finally {
         setLoading(false);
       }
@@ -133,7 +139,7 @@ export default function CampaignDetailPage() {
             <h2 className="text-2xl font-bold">{campaign.name}</h2>
             <p className="text-sm text-muted-foreground">
               {campaign.account?.username && `@${campaign.account.username} · `}
-              {campaign.mode === 'automatic' ? 'Automatique' : 'Manuel'} · {campaign.subreddits.length} subreddit{campaign.subreddits.length !== 1 ? 's' : ''}
+              {campaign.mode === 'automatic' ? 'Automatique' : campaign.mode === 'quick' ? 'Publications rapides' : 'Manuel'} · {campaign.subreddits.length} subreddit{campaign.subreddits.length !== 1 ? 's' : ''}
             </p>
           </div>
         </div>
@@ -141,6 +147,9 @@ export default function CampaignDetailPage() {
           {statusLabels[campaign.status] || campaign.status}
         </Badge>
       </div>
+
+      {/* Pause CAPTCHA / compte à rebours */}
+      <CampaignLiveBanner progress={progress} campaignName={campaign.name} />
 
       {/* Résumé */}
       {report && (

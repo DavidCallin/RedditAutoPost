@@ -2,6 +2,7 @@ import { type Browser, type Page } from 'puppeteer-core';
 import { launchBrowser } from './browser';
 import { registerBrowser } from './browser-registry';
 import { prisma } from '@/lib/db';
+import { formatDuration } from '@/lib/duration';
 import path from 'path';
 import fs from 'fs';
 
@@ -9,7 +10,16 @@ const SCREENSHOTS_DIR = path.join(process.cwd(), 'public', 'screenshots');
 
 type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed';
 
-const activeCampaigns = new Map<string, { cancel: boolean }>();
+interface CampaignState {
+  cancel: boolean;
+  /** Pause entre deux publications : heure de la prochaine (timestamp ms) */
+  nextAt?: number;
+  nextSubreddit?: string;
+  /** Attente de validation manuelle d'un CAPTCHA */
+  captcha?: { subreddit: string; since: number; deadline: number };
+}
+
+const activeCampaigns = new Map<string, CampaignState>();
 
 export function isCampaignRunning(campaignId: string): boolean {
   return activeCampaigns.has(campaignId);
@@ -37,12 +47,100 @@ export async function getCampaignProgress(campaignId: string) {
   });
   const current = currentLog?.message?.match(/r\/(\S+)/)?.[1] || null;
 
-  return { status: campaign?.status || 'unknown', name: campaign?.name, total, completed, succeeded, failed, current, running };
+  const state = activeCampaigns.get(campaignId);
+  const waiting = state?.nextAt && state.nextAt > Date.now()
+    ? { until: state.nextAt, subreddit: state.nextSubreddit ?? null }
+    : null;
+
+  return {
+    status: campaign?.status || 'unknown', name: campaign?.name, total, completed, succeeded, failed, current, running,
+    waiting,
+    captcha: state?.captcha ?? null,
+  };
 }
 
 async function delay(min: number, max: number): Promise<void> {
   const ms = Math.floor(Math.random() * (max - min + 1)) + min;
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function getSettingMs(key: string, fallback: number): Promise<number> {
+  const v = parseInt((await prisma.setting.findUnique({ where: { key } }))?.value || '', 10);
+  return Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
+/** Délais min/max entre publications (paramètres, en ms), remis dans l'ordre si besoin */
+async function lireDelais(): Promise<{ min: number; max: number }> {
+  const min = await getSettingMs('automation.delayMin', 2000);
+  const max = await getSettingMs('automation.delayMax', 5000);
+  return min <= max ? { min, max } : { min: max, max: min };
+}
+
+/** Attente interrompue dès que la campagne est annulée */
+async function attenteAnnulable(ms: number, state: CampaignState): Promise<void> {
+  const fin = Date.now() + ms;
+  while (!state.cancel && Date.now() < fin) {
+    await new Promise(r => setTimeout(r, Math.min(1000, fin - Date.now())));
+  }
+}
+
+const ANTI_BOT_TEXTES = ['pas un robot', 'not a robot', 'activité automatisée', 'automated activity'];
+const MSG_ANTI_BOT = '⚠ Reddit a détecté une activité automatisée (anti-bot). Intervention manuelle requise : ouvrir Reddit dans un navigateur et confirmer le CAPTCHA, ou enregistrer le compte sur reddit.com/prefs/apps';
+
+async function detecterAntiBot(page: Page): Promise<boolean> {
+  const texte = await page.evaluate(() => document.body?.innerText || '');
+  return ANTI_BOT_TEXTES.some(t => texte.includes(t));
+}
+
+interface ValidationManuelleCtx {
+  campaignId: string;
+  userId: string;
+  publicationId: string;
+  subreddit: string;
+  state: CampaignState;
+  headless: boolean;
+  timeoutMs: number;
+}
+
+/**
+ * Met la campagne en pause jusqu'à ce que l'utilisateur valide le CAPTCHA dans Chrome.
+ * Retourne true si le message anti-bot a disparu avant le délai, false sinon (délai, annulation, Chrome invisible).
+ */
+async function attendreValidationManuelle(page: Page, ctx: ValidationManuelleCtx): Promise<boolean> {
+  const log = (level: string, event: string, message: string) => prisma.executionLog.create({
+    data: { campaignId: ctx.campaignId, userId: ctx.userId, publicationId: ctx.publicationId, level, event, message },
+  });
+
+  if (ctx.headless) {
+    await log('error', 'captcha:headless', `CAPTCHA sur r/${ctx.subreddit}, mais Chrome tourne en mode invisible : impossible de le valider à la main. Mettez « Mode headless » à false dans les paramètres.`);
+    return false;
+  }
+
+  const deadline = Date.now() + ctx.timeoutMs;
+  ctx.state.captcha = { subreddit: ctx.subreddit, since: Date.now(), deadline };
+  await log('warning', 'captcha:waiting', `Action requise : Reddit demande de confirmer que vous n'êtes pas un robot (r/${ctx.subreddit}). Validez-le dans la fenêtre Chrome. La campagne attend jusqu'à ${new Date(deadline).toLocaleTimeString('fr-FR')}.`);
+  try { await page.bringToFront(); } catch {}
+
+  // Résolu quand le message a disparu sur deux vérifications de suite
+  let absences = 0;
+  while (absences < 2 && !ctx.state.cancel && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 3000));
+    try {
+      absences = (await detecterAntiBot(page)) ? 0 : absences + 1;
+    } catch {
+      // page en cours de navigation : on revérifie au tour suivant
+    }
+  }
+  ctx.state.captcha = undefined;
+
+  if (absences >= 2) {
+    await log('info', 'captcha:resolved', `CAPTCHA validé sur r/${ctx.subreddit} : reprise de la publication.`);
+    return true;
+  }
+  await log('error', 'captcha:timeout', ctx.state.cancel
+    ? `Campagne annulée pendant l'attente du CAPTCHA (r/${ctx.subreddit}).`
+    : `CAPTCHA non validé à temps sur r/${ctx.subreddit} : publication abandonnée.`);
+  return false;
 }
 
 const SEL_TITRE = 'pierce/textarea[name="title"]';
@@ -467,6 +565,12 @@ export interface PostOptions {
   nsfw?: boolean;
   /** Le subreddit est entièrement NSFW : Reddit marque déjà les posts */
   subIsNsfw?: boolean;
+  /**
+   * Appelé quand Reddit affiche un CAPTCHA / message anti-bot.
+   * Doit attendre la validation manuelle et retourner true si elle a eu lieu.
+   * Sans ce rappel, la publication échoue immédiatement.
+   */
+  onAntiBot?: () => Promise<boolean>;
 }
 
 export async function postToSubreddit(
@@ -489,10 +593,14 @@ export async function postToSubreddit(
     await dismissPopups(page);
     await delay(500, 1000);
 
-    // Détection anti-bot avant de remplir le formulaire
-    const bodyCheck = await page.evaluate(() => document.body.innerText || '');
-    if (bodyCheck.includes('pas un robot') || bodyCheck.includes('not a robot') || bodyCheck.includes('activité automatisée') || bodyCheck.includes('automated activity')) {
-      throw new Error('⚠ Reddit a détecté une activité automatisée (anti-bot). Intervention manuelle requise : ouvrir Reddit dans un navigateur et confirmer le CAPTCHA, ou enregistrer le compte sur reddit.com/prefs/apps');
+    // Détection anti-bot avant de remplir le formulaire : pause pour validation manuelle,
+    // puis rechargement de la page de soumission (rien n'a encore été envoyé)
+    if (await detecterAntiBot(page)) {
+      if (!options.onAntiBot || !(await options.onAntiBot())) throw new Error(MSG_ANTI_BOT);
+      await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await delay(2000, 4000);
+      await dismissPopups(page);
+      if (await detecterAntiBot(page)) throw new Error(MSG_ANTI_BOT);
     }
 
     await saisir(page, SEL_TITRE, title, 20, 30000);
@@ -548,8 +656,9 @@ export async function postToSubreddit(
     await bouton.evaluate(b => (b as HTMLElement).click());
 
     {
-      const debutNav = Date.now();
+      let debutNav = Date.now();
       let navOk = false;
+      let reclicApresCaptcha = false;
       while (Date.now() - debutNav < 30000) {
         // Vérifier si on a navigué vers le post
         const currentPath = await page.evaluate(() => location.pathname);
@@ -560,9 +669,22 @@ export async function postToSubreddit(
 
         const pageText = await page.evaluate(() => document.body.innerText || '');
 
-        // Détection anti-bot / CAPTCHA — arrêt immédiat
-        if (pageText.includes('pas un robot') || pageText.includes('not a robot') || pageText.includes('activité automatisée') || pageText.includes('automated activity')) {
-          throw new Error('⚠ Reddit a détecté une activité automatisée (anti-bot). Intervention manuelle requise : ouvrir Reddit dans un navigateur et confirmer le CAPTCHA, ou enregistrer le compte sur reddit.com/prefs/apps');
+        // Détection anti-bot / CAPTCHA après le clic : pause pour validation manuelle
+        if (ANTI_BOT_TEXTES.some(t => pageText.includes(t))) {
+          if (!options.onAntiBot || !(await options.onAntiBot())) throw new Error(MSG_ANTI_BOT);
+          // Validé : Reddit envoie souvent le post tout seul. Sinon on reclique une fois sur Publier.
+          debutNav = Date.now();
+          reclicApresCaptcha = true;
+          continue;
+        }
+
+        if (reclicApresCaptcha && Date.now() - debutNav > 10000) {
+          reclicApresCaptcha = false;
+          if ((await page.evaluate(() => location.pathname)).includes('/submit')) {
+            const boutonBis = await trouverBoutonPublier(page, 3000);
+            const actif = boutonBis && !(await boutonBis.evaluate(b => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true'));
+            if (boutonBis && actif) await boutonBis.evaluate(b => (b as HTMLElement).click());
+          }
         }
 
         // Cliquer sur "Oui, j'ai plus de 18 ans" si modal "Contenu sensible"
@@ -658,7 +780,7 @@ function getPostType(campaignUrl: string, campaignImagePath: string, subreddit: 
 export async function runCampaign(campaignId: string, userId: string): Promise<void> {
   if (activeCampaigns.has(campaignId)) throw new Error('Campagne déjà en cours');
 
-  const state = { cancel: false };
+  const state: CampaignState = { cancel: false };
   activeCampaigns.set(campaignId, state);
 
   let browser: Browser | null = null;
@@ -695,12 +817,15 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     }
 
     browser = await launchBrowser(campaign.account.username);
+    // launchBrowser peut repasser en headless s'il n'y a pas d'écran : on lit l'état réel
+    const headless = browser.process()?.spawnargs.some(a => a.startsWith('--headless')) ?? false;
     registerBrowser(browser, {
       username: campaign.account.username,
       purpose: 'campaign',
-      headless: !!(await prisma.setting.findUnique({ where: { key: 'chrome.headless' } }))?.value?.includes('true'),
+      headless,
       campaignName: campaign.name,
     });
+    const captchaTimeoutMs = await getSettingMs('automation.captchaTimeout', 10 * 60 * 1000);
     const page = await browser.newPage();
 
     await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
@@ -710,7 +835,9 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     let failedCount = 0;
     let skippedCount = 0;
 
-    for (const cs of campaign.subreddits) {
+    const estIgnore = (s: { postType: string }) => s.postType === 'link' && !campaign.url;
+
+    for (const [index, cs] of campaign.subreddits.entries()) {
       if (state.cancel) break;
 
       const sub = cs.subreddit;
@@ -762,7 +889,14 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         campaign.url,
         postType,
         campaign.imagePath,
-        { nsfw: campaign.nsfw, subIsNsfw: sub.isNsfw },
+        {
+          nsfw: campaign.nsfw,
+          subIsNsfw: sub.isNsfw,
+          onAntiBot: () => attendreValidationManuelle(page, {
+            campaignId, userId, publicationId: publication.id, subreddit: sub.name,
+            state, headless, timeoutMs: captchaTimeoutMs,
+          }),
+        },
       );
 
       await prisma.publication.update({
@@ -811,11 +945,25 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         failedCount++;
       }
 
-      const delayMinSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMin' } });
-      const delayMaxSetting = await prisma.setting.findUnique({ where: { key: 'automation.delayMax' } });
-      const delayMin = parseInt(delayMinSetting?.value || '2000');
-      const delayMax = parseInt(delayMaxSetting?.value || '5000');
-      await delay(delayMin, delayMax);
+      // Pause aléatoire avant la publication suivante (aucune après la dernière)
+      const suivant = campaign.subreddits.slice(index + 1).find(c => !estIgnore(c.subreddit));
+      if (suivant && !state.cancel) {
+        const { min, max } = await lireDelais();
+        const attente = Math.floor(Math.random() * (max - min + 1)) + min;
+        state.nextAt = Date.now() + attente;
+        state.nextSubreddit = suivant.subreddit.name;
+        if (attente >= 60_000) {
+          await prisma.executionLog.create({
+            data: {
+              campaignId, userId, level: 'info', event: 'campaign:waiting',
+              message: `Pause de ${formatDuration(attente)} avant r/${suivant.subreddit.name} (prévue à ${new Date(state.nextAt).toLocaleTimeString('fr-FR')})`,
+            },
+          });
+        }
+        await attenteAnnulable(attente, state);
+        state.nextAt = undefined;
+        state.nextSubreddit = undefined;
+      }
     }
 
     const finalStatus: CampaignStatus = state.cancel

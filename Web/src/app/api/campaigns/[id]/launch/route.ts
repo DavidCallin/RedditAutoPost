@@ -13,6 +13,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   });
 
   if (!campaign) return NextResponse.json({ error: 'Campagne introuvable' }, { status: 404 });
+  if (campaign.mode === 'quick') {
+    return NextResponse.json({ error: 'Cette campagne regroupe les publications rapides : elle ne se lance pas.' }, { status: 400 });
+  }
   if (isCampaignRunning(id)) return NextResponse.json({ error: 'Campagne déjà en cours' }, { status: 409 });
 
   runCampaign(id, session.user.id).catch(() => {});

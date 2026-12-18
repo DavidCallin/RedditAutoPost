@@ -2,8 +2,20 @@ import { getAppSettings, updateAppSettings } from '@/lib/actions';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { DURATION_UNITS, splitDuration } from '@/lib/duration';
 
-const settingsConfig = [
+type SettingField = {
+  key: string;
+  label: string;
+  placeholder: string;
+  description: string;
+  /** 'duration' : valeur + unité (ms, s, min, h), enregistrée en millisecondes */
+  type?: 'duration';
+  /** Valeur par défaut en ms pour un champ durée vide */
+  defaultMs?: number;
+};
+
+const settingsConfig: Array<{ section: string; fields: SettingField[] }> = [
   {
     section: 'Chrome / Navigateur',
     fields: [
@@ -17,8 +29,9 @@ const settingsConfig = [
     section: 'Automatisation',
     fields: [
       { key: 'automation.selectorEngine', label: 'Moteur de sélecteurs', placeholder: 'default', description: 'Moteur utilisé pour détecter les éléments Reddit (default, aria, xpath)' },
-      { key: 'automation.delayMin', label: 'Délai minimum (ms)', placeholder: '2000', description: 'Délai minimum entre actions' },
-      { key: 'automation.delayMax', label: 'Délai maximum (ms)', placeholder: '5000', description: 'Délai maximum entre actions' },
+      { key: 'automation.delayMin', label: 'Délai minimum entre deux publications', placeholder: '10', type: 'duration', defaultMs: 2000, description: 'Après chaque publication d\'une campagne, le bot attend un délai aléatoire entre le minimum et le maximum. Recommandé pour un même compte : 10 à 30 minutes.' },
+      { key: 'automation.delayMax', label: 'Délai maximum entre deux publications', placeholder: '30', type: 'duration', defaultMs: 5000, description: 'Doit être supérieur ou égal au minimum (corrigé automatiquement sinon). 24 h maximum.' },
+      { key: 'automation.captchaTimeout', label: 'Attente de validation CAPTCHA', placeholder: '10', type: 'duration', defaultMs: 600_000, description: 'Quand Reddit demande de confirmer « je ne suis pas un robot », la campagne attend ce délai que vous le validiez dans Chrome, puis passe la publication en échec. Nécessite Chrome visible (Mode headless = false).' },
       { key: 'automation.retryAttempts', label: 'Tentatives de retry', placeholder: '3', description: 'Nombre de tentatives en cas d\'échec' },
       { key: 'automation.screenshotOnError', label: 'Screenshot sur erreur', placeholder: 'true', description: 'Capturer un screenshot lors d\'une erreur (true/false)' },
     ],
@@ -36,6 +49,7 @@ const settingsConfig = [
     fields: [
       { key: 'app.logLevel', label: 'Niveau de log', placeholder: 'info', description: 'Niveau de journalisation (debug, info, warn, error)' },
       { key: 'app.timezone', label: 'Fuseau horaire', placeholder: 'Europe/Paris', description: 'Fuseau horaire par défaut pour les planifications' },
+      { key: 'app.vncUrl', label: 'Adresse de l\'écran distant (noVNC)', placeholder: 'http://localhost:6080/vnc.html', description: 'Facultatif. Sur un VPS : lien affiché quand une campagne attend une validation CAPTCHA, pour ouvrir Chrome à distance.' },
     ],
   },
 ];
@@ -60,17 +74,49 @@ export default async function AdminSettingsPage() {
               <CardTitle>{group.section}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {group.fields.map((field) => (
-                <div key={field.key} className="space-y-1">
-                  <label className="text-sm font-medium">{field.label}</label>
-                  <Input
-                    name={field.key}
-                    defaultValue={settingsMap[field.key] || ''}
-                    placeholder={field.placeholder}
-                  />
-                  <p className="text-xs text-muted-foreground">{field.description}</p>
-                </div>
-              ))}
+              {group.fields.map((field) => {
+                if (field.type === 'duration') {
+                  const stored = parseInt(settingsMap[field.key] || '', 10);
+                  const current = splitDuration(Number.isFinite(stored) ? stored : field.defaultMs ?? 0);
+                  return (
+                    <div key={field.key} className="space-y-1">
+                      <label className="text-sm font-medium">{field.label}</label>
+                      <div className="flex gap-2">
+                        <Input
+                          name={`${field.key}__value`}
+                          type="number"
+                          min={0}
+                          step="any"
+                          defaultValue={current.value}
+                          placeholder={field.placeholder}
+                          className="w-40"
+                        />
+                        <select
+                          name={`${field.key}__unit`}
+                          defaultValue={current.unit}
+                          className="flex h-9 rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        >
+                          {DURATION_UNITS.map(u => (
+                            <option key={u.value} value={u.value}>{u.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-xs text-muted-foreground">{field.description}</p>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={field.key} className="space-y-1">
+                    <label className="text-sm font-medium">{field.label}</label>
+                    <Input
+                      name={field.key}
+                      defaultValue={settingsMap[field.key] || ''}
+                      placeholder={field.placeholder}
+                    />
+                    <p className="text-xs text-muted-foreground">{field.description}</p>
+                  </div>
+                );
+              })}
             </CardContent>
           </Card>
         ))}

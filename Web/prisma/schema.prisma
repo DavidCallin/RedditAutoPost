@@ -184,6 +184,9 @@ model Publication {
   publishedUrl   String    @default("")
   error          String    @default("")
   screenshotPath String    @default("")
+  postState      String    @default("") // live, locked, removed_mod, removed_automod, removed_spam, deleted
+  nsfwConfirmed  Boolean?  // over_18 lu sur Reddit au dernier relevé
+  lastCheckedAt  DateTime?
   operationId    String    @unique
   scheduledAt    DateTime?
   executedAt     DateTime?
@@ -277,7 +280,9 @@ model PostTracker {
   score         Int      @default(0)
   upvoteRatio   Float    @default(0)
   numComments   Int      @default(0)
-  checkType     String   @default("1h") // 1h, 6h, 24h
+  state         String   @default("")
+  over18        Boolean  @default(false)
+  checkType     String   @default("1h") // 15m, 1h, 3h, 6h, 12h, 24h, 48h, 7d
   checkedAt     DateTime @default(now())
 
   @@index([publicationId])

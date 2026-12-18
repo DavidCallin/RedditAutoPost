@@ -6,15 +6,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Trash2, Play, Square, Loader2 } from 'lucide-react';
+import { CampaignLiveBanner, type LiveProgress } from '@/components/CampaignLiveBanner';
 
 type Campaign = {
   id: string;
   name: string;
   description: string | null;
   status: string;
+  mode: string;
 };
 
-type Progress = {
+type Progress = LiveProgress & {
   running: boolean;
   total: number;
   completed: number;
@@ -158,7 +160,7 @@ export default function CampaignsPage() {
                         {statusLabels[c.status] || c.status}
                       </Badge>
 
-                      {!isRunning && (c.status === 'draft' || c.status === 'completed' || c.status === 'cancelled' || c.status === 'completed_with_errors') && (
+                      {!isRunning && c.mode !== 'quick' && (c.status === 'draft' || c.status === 'completed' || c.status === 'cancelled' || c.status === 'completed_with_errors') && (
                         <Button size="sm" variant="outline" onClick={() => handleLaunch(c.id)}>
                           <Play className="h-3 w-3 mr-1" />
                           Lancer
@@ -194,6 +196,7 @@ export default function CampaignsPage() {
                         <span className="text-green-600">{progress.succeeded} OK</span>
                         {progress.failed > 0 && <span className="text-red-600">{progress.failed} erreur{progress.failed > 1 ? 's' : ''}</span>}
                       </div>
+                      <CampaignLiveBanner progress={progress} campaignName={c.name} />
                       <div className="w-full bg-muted rounded-full h-1.5">
                         <div
                           className="bg-primary h-1.5 rounded-full transition-all"
