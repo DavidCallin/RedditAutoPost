@@ -37,6 +37,7 @@ export default async function PostsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Badge variant={p.type === 'link' ? 'outline' : 'secondary'}>{p.type}</Badge>
+                  {p.nsfw && <Badge variant="destructive">NSFW</Badge>}
                   {p.isDraft && <Badge variant="warning">Brouillon</Badge>}
                   {p.isTemplate && <Badge variant="default">Modèle</Badge>}
                 </div>

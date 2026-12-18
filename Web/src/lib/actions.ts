@@ -65,6 +65,7 @@ export async function createCampaign(formData: FormData): Promise<void> {
       title: (formData.get('title') as string) || '',
       content: (formData.get('content') as string) || '',
       url: (formData.get('url') as string) || '',
+      nsfw: formData.get('nsfw') === 'on',
       targetCount: parseInt((formData.get('targetCount') as string) || '3'),
       mode: (formData.get('mode') as string) || 'manual',
       accountId: (formData.get('accountId') as string) || null,
@@ -103,6 +104,7 @@ export async function createPost(formData: FormData): Promise<void> {
       content: (formData.get('content') as string) || '',
       url: (formData.get('url') as string) || '',
       type: (formData.get('type') as string) || 'text',
+      nsfw: formData.get('nsfw') === 'on',
       userId: user.id,
     },
   });

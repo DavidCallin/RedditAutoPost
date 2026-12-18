@@ -42,6 +42,15 @@ export default async function NewPostPage() {
               <label className="text-sm font-medium">URL (pour posts lien)</label>
               <Input name="url" type="url" placeholder="https://example.com" />
             </div>
+            <div className="space-y-1 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <input type="checkbox" name="nsfw" className="h-4 w-4 accent-primary" />
+                Marquer NSFW (18+)
+              </label>
+              <p className="text-xs text-muted-foreground">
+                À cocher si le post renvoie vers du contenu payant ou adulte.
+              </p>
+            </div>
             <Button type="submit" className="w-full">Créer le post</Button>
           </form>
         </CardContent>

@@ -349,6 +349,126 @@ async function trySelectFlair(page: Page): Promise<boolean> {
   }
 }
 
+/**
+ * Active le tag NSFW dans le formulaire de soumission Reddit.
+ * Ouvre le panneau « Ajouter des étiquettes / Add tags », active l'interrupteur NSFW
+ * puis valide le panneau. Retourne true si l'interrupteur NSFW est activé.
+ * Pas de fonctions nommées dans page.evaluate : le code est sérialisé tel quel.
+ */
+async function marquerNsfw(page: Page): Promise<boolean> {
+  // Étape 1 : ouvrir le panneau des étiquettes (NSFW / Spoiler)
+  await page.evaluate(() => {
+    const all: Element[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        all.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    for (const el of all) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button') continue;
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+      const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+      const aria = (el.getAttribute('aria-label') || '').toLowerCase();
+      if (txt.includes('flair') || aria.includes('flair')) continue;
+      if (/étiquette|\btags?\b/.test(txt) || /étiquette|\btags?\b/.test(aria)) {
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  });
+  await new Promise(r => setTimeout(r, 1500));
+
+  // Étape 2 : trouver l'interrupteur NSFW (pas celui de Spoiler) et l'activer
+  const etatNsfw = async (cliquer: boolean) => page.evaluate((doClick) => {
+    const all: Element[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        all.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    const toggles = all.filter(el =>
+      el.matches('input[type="checkbox"], [role="switch"], [role="checkbox"], faceplate-switch-input'));
+
+    for (const el of toggles) {
+      const attrs = `${el.getAttribute('name') || ''} ${el.id || ''} ${el.getAttribute('aria-label') || ''}`.toLowerCase();
+      let estNsfw = attrs.includes('nsfw');
+
+      // Sinon : remonter jusqu'au premier parent qui mentionne NSFW, sans englober Spoiler
+      if (!estNsfw) {
+        let node: Element | null = el;
+        for (let i = 0; i < 6 && node; i++) {
+          const txt = ((node as HTMLElement).innerText || node.textContent || '').toLowerCase();
+          if (txt.includes('nsfw') || txt.includes('18+')) {
+            estNsfw = !txt.includes('spoiler') && !txt.includes('divulg');
+            break;
+          }
+          const parent: Element | null = node.parentElement;
+          node = parent ?? ((node.getRootNode() as ShadowRoot).host || null);
+        }
+      }
+      if (!estNsfw) continue;
+
+      const estCoche =
+        (el as HTMLInputElement).checked === true ||
+        el.getAttribute('aria-checked') === 'true' ||
+        el.hasAttribute('checked');
+
+      // L'état après le clic est relu par un second appel (sans clic)
+      if (!estCoche && doClick) (el as HTMLElement).click();
+      return { trouve: true, coche: estCoche };
+    }
+    return { trouve: false, coche: false };
+  }, cliquer);
+
+  let etat = await etatNsfw(true);
+  if (etat.trouve && !etat.coche) {
+    await new Promise(r => setTimeout(r, 800));
+    etat = await etatNsfw(false);
+  }
+  if (!etat.trouve) return false;
+
+  // Étape 3 : valider le panneau des étiquettes (jamais le bouton Publier)
+  await page.evaluate(() => {
+    const all: Element[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        all.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    const libelles = ['ajouter', 'add', 'appliquer', 'apply', 'enregistrer', 'save', 'done', 'terminé', 'confirmer', 'confirm'];
+    for (const el of all) {
+      if (!(el instanceof HTMLElement) || el.tagName !== 'BUTTON') continue;
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+      const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+      if (libelles.includes(txt)) {
+        el.click();
+        return;
+      }
+    }
+  });
+  await new Promise(r => setTimeout(r, 1000));
+
+  return etat.coche;
+}
+
+export interface PostOptions {
+  /** Marquer le post NSFW (18+) */
+  nsfw?: boolean;
+  /** Le subreddit est entièrement NSFW : Reddit marque déjà les posts */
+  subIsNsfw?: boolean;
+}
+
 export async function postToSubreddit(
   page: Page,
   subredditName: string,
@@ -356,7 +476,8 @@ export async function postToSubreddit(
   content: string,
   url: string,
   type: string,
-  imagePath?: string
+  imagePath?: string,
+  options: PostOptions = {}
 ): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string }> {
   try {
     const isImage = type === 'image' && imagePath;
@@ -393,6 +514,14 @@ export async function postToSubreddit(
     }
 
     await delay(1000, 2000);
+
+    if (options.nsfw) {
+      const nsfwOk = await marquerNsfw(page);
+      if (!nsfwOk && !options.subIsNsfw) {
+        throw new Error('Impossible d\'activer le tag NSFW dans le formulaire Reddit : publication annulée pour ne pas publier sans le tag 18+');
+      }
+      await delay(500, 1000);
+    }
 
     const bouton = await trouverBoutonPublier(page);
     if (!bouton) throw new Error('Bouton Publier introuvable');
@@ -558,6 +687,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           content: campaign.content,
           url: campaign.url,
           type: campaign.url ? 'link' : 'text',
+          nsfw: campaign.nsfw,
           campaignId,
           userId,
         },
@@ -620,7 +750,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           publicationId: publication.id,
           level: 'info',
           event: 'publication:start',
-          message: `Publication sur r/${sub.name}... (type: ${postType}, titre adapté: "${adaptedTitle}")`,
+          message: `Publication sur r/${sub.name}... (type: ${postType}${campaign.nsfw ? ', NSFW' : ''}, titre adapté: "${adaptedTitle}")`,
         },
       });
 
@@ -632,6 +762,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         campaign.url,
         postType,
         campaign.imagePath,
+        { nsfw: campaign.nsfw, subIsNsfw: sub.isNsfw },
       );
 
       await prisma.publication.update({

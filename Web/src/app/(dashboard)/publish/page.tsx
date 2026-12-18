@@ -27,6 +27,7 @@ export default function PublishPage() {
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
   const [type, setType] = useState<'text' | 'link'>('text');
+  const [nsfw, setNsfw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublishResult | null>(null);
 
@@ -50,7 +51,7 @@ export default function PublishPage() {
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId, subreddit, title, content, url, type }),
+        body: JSON.stringify({ accountId, subreddit, title, content, url, type, nsfw }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -213,6 +214,22 @@ export default function PublishPage() {
                 />
               </div>
             )}
+
+            <div className="space-y-1 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={nsfw}
+                  onChange={(e) => setNsfw(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                Marquer NSFW (18+)
+              </label>
+              <p className="text-xs text-muted-foreground">
+                À cocher si le post renvoie vers du contenu payant ou adulte. Si le tag ne peut pas être activé,
+                la publication est annulée.
+              </p>
+            </div>
 
             <Button
               type="submit"

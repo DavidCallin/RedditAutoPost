@@ -49,6 +49,7 @@ interface CampaignDetail {
     title: string;
     content: string;
     url: string;
+    nsfw: boolean;
     mode: string;
     createdAt: string;
     account: { username: string } | null;
@@ -182,6 +183,10 @@ export default function CampaignDetailPage() {
         <CardHeader><CardTitle className="text-base">Contenu de la publication</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div><span className="text-muted-foreground font-medium">Titre :</span> {campaign.title || '(vide)'}</div>
+          <div>
+            <span className="text-muted-foreground font-medium">NSFW (18+) :</span>{' '}
+            {campaign.nsfw ? <Badge variant="destructive" className="text-[10px]">Oui</Badge> : 'Non'}
+          </div>
           {campaign.content && <div><span className="text-muted-foreground font-medium">Contenu :</span> {campaign.content}</div>}
           {campaign.url && <div><span className="text-muted-foreground font-medium">URL :</span> <a href={campaign.url} target="_blank" rel="noopener" className="text-primary underline">{campaign.url}</a></div>}
           <div>

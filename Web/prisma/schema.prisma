@@ -80,6 +80,7 @@ model Campaign {
   content     String    @default("")
   url         String    @default("")
   imagePath   String    @default("")
+  nsfw        Boolean   @default(false)
   targetCount Int       @default(3)
   mode        String    @default("manual")
   scheduledAt DateTime?
@@ -115,6 +116,7 @@ model Post {
   content    String    @default("")
   url        String    @default("")
   type       String    @default("text")
+  nsfw       Boolean   @default(false)
   isDraft    Boolean   @default(true)
   isTemplate Boolean   @default(false)
   createdAt  DateTime  @default(now())

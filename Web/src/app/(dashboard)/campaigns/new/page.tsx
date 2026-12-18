@@ -48,6 +48,7 @@ export default function NewCampaignPage() {
   const [imagePath, setImagePath] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [nsfw, setNsfw] = useState(false);
   const [mode, setMode] = useState('manual');
 
   useEffect(() => {
@@ -140,6 +141,7 @@ export default function NewCampaignPage() {
           content,
           url,
           imagePath,
+          nsfw,
           mode,
           subredditIds: Array.from(selectedSubs),
         }),
@@ -166,6 +168,7 @@ export default function NewCampaignPage() {
   }
 
   const allSelected = selectedSubs.size === trackedSubs.length && trackedSubs.length > 0;
+  const nsfwSubSelected = trackedSubs.some(t => t.subreddit.isNsfw && selectedSubs.has(t.subreddit.id));
 
   return (
     <div className="w-full">
@@ -363,6 +366,27 @@ export default function NewCampaignPage() {
                     disabled={uploading}
                   />
                 </label>
+              )}
+            </div>
+            <div className="space-y-2 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={nsfw}
+                  onChange={e => setNsfw(e.target.checked)}
+                  className="h-4 w-4 accent-primary"
+                />
+                Marquer NSFW (18+)
+              </label>
+              <p className="text-xs text-muted-foreground">
+                À cocher pour tout post qui renvoie vers du contenu payant ou adulte. Le tag NSFW est activé
+                sur chaque publication ; s&apos;il ne peut pas l&apos;être, la publication est annulée.
+              </p>
+              {nsfwSubSelected && !nsfw && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3 w-3 inline mr-1" />
+                  Des subreddits NSFW sont sélectionnés : pensez à cocher NSFW.
+                </p>
               )}
             </div>
           </CardContent>

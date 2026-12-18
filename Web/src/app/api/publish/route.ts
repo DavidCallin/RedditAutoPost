@@ -10,13 +10,14 @@ export async function POST(req: Request) {
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
 
   const body = await req.json();
-  const { accountId, subreddit, title, content, url, type } = body as {
+  const { accountId, subreddit, title, content, url, type, nsfw } = body as {
     accountId: string;
     subreddit: string;
     title: string;
     content?: string;
     url?: string;
     type?: string;
+    nsfw?: boolean;
   };
 
   if (!accountId || !subreddit || !title) {
@@ -48,6 +49,8 @@ export async function POST(req: Request) {
     await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await new Promise(r => setTimeout(r, 1500));
 
+    let dbSubreddit = await prisma.subreddit.findUnique({ where: { name: subredditName } });
+
     const result = await postToSubreddit(
       page,
       subredditName,
@@ -55,9 +58,10 @@ export async function POST(req: Request) {
       content || '',
       url || '',
       type || 'text',
+      undefined,
+      { nsfw: nsfw === true, subIsNsfw: dbSubreddit?.isNsfw ?? false },
     );
 
-    let dbSubreddit = await prisma.subreddit.findUnique({ where: { name: subredditName } });
     if (!dbSubreddit) {
       dbSubreddit = await prisma.subreddit.create({ data: { name: subredditName } });
     }
@@ -68,7 +72,7 @@ export async function POST(req: Request) {
         level: result.success ? 'info' : 'error',
         event: result.success ? 'publish:success' : 'publish:failed',
         message: result.success
-          ? `Publié sur r/${subredditName}: ${result.publishedUrl}`
+          ? `Publié sur r/${subredditName}${nsfw ? ' (NSFW)' : ''}: ${result.publishedUrl}`
           : `Échec publication r/${subredditName}: ${result.error}`,
       },
     });
