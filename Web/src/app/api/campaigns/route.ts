@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
 
   const body = await req.json();
-  const { name, description, accountId, title, content, url, imagePath, nsfw, mode, subredditIds } = body;
+  const { name, description, accountId, title, content, url, imagePath, nsfw, ctaText, ctaMode, mode, subredditIds } = body;
 
   if (!name || typeof name !== 'string') {
     return NextResponse.json({ error: 'Le nom est requis' }, { status: 400 });
@@ -35,9 +35,11 @@ export async function POST(req: Request) {
       description: description || '',
       title: title || '',
       content: content || '',
-      url: url || '',
+      url: typeof url === 'string' ? url.trim() : '',
       imagePath: imagePath || '',
       nsfw: nsfw === true,
+      ctaText: typeof ctaText === 'string' ? ctaText.slice(0, 10000) : '',
+      ctaMode: ['auto', 'body', 'comment', 'none'].includes(ctaMode) ? ctaMode : 'auto',
       mode: mode || 'manual',
       accountId: accountId || null,
       userId: session.user.id,

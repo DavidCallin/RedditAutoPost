@@ -3,7 +3,8 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
 import { findBrowserByUsername } from '@/lib/automation/browser-registry';
-import { searchSubreddits } from '@/lib/automation/subreddit-rules';
+import { searchSubreddits, RedditError } from '@/lib/automation/subreddit-rules';
+import { compteTracking } from '@/lib/automation/tracking-account';
 
 export async function GET(req: Request) {
   const session = await auth();
@@ -15,13 +16,9 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Paramètre q requis (min 2 caractères)' }, { status: 400 });
   }
 
-  const account = await prisma.redditAccount.findFirst({
-    where: { userId: session.user.id, status: 'connected' },
-  });
-
-  if (!account) {
-    return NextResponse.json({ error: 'Aucun compte Reddit connecté' }, { status: 400 });
-  }
+  const compte = await compteTracking(session.user.id, searchParams.get('accountId'));
+  if (!compte.ok) return NextResponse.json({ error: compte.error }, { status: compte.status });
+  const account = compte.account;
 
   let browser = null;
   let shouldClose = false;
@@ -55,6 +52,9 @@ export async function GET(req: Request) {
 
     return NextResponse.json(enriched);
   } catch (err) {
+    if (err instanceof RedditError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.code === 'rate_limited' ? 429 : 502 });
+    }
     return NextResponse.json({ error: `Erreur: ${String(err)}` }, { status: 500 });
   } finally {
     if (shouldClose && browser) await browser.close();

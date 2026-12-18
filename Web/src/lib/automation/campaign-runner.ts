@@ -3,6 +3,8 @@ import { launchBrowser } from './browser';
 import { registerBrowser } from './browser-registry';
 import { prisma } from '@/lib/db';
 import { formatDuration } from '@/lib/duration';
+import { posterCommentaire } from './commenter';
+import { deciderPlacementCta, resoudreCta, retirerEmojis, ajouterCtaAuCorps, type CtaPlacement, type SubPourCta } from '@/lib/cta';
 import path from 'path';
 import fs from 'fs';
 
@@ -560,6 +562,64 @@ async function marquerNsfw(page: Page): Promise<boolean> {
   return etat.coche;
 }
 
+/**
+ * Navigation robuste : accepte la fenêtre « Quitter la page ? » d'un formulaire déjà rempli
+ * (sinon Chrome annule la navigation : net::ERR_ABORTED) et réessaie une fois.
+ */
+async function allerA(page: Page, url: string): Promise<void> {
+  if (!(page as any).__dialogAuto) {
+    page.on('dialog', d => { d.accept().catch(() => {}); });
+    (page as any).__dialogAuto = true;
+  }
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  } catch (err) {
+    if (!String(err).includes('ERR_ABORTED')) throw err;
+    await new Promise(r => setTimeout(r, 1500));
+    await page.goto('about:blank').catch(() => {});
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  }
+}
+
+/** Clique le premier bouton visible dont le texte correspond (shadow DOM compris). */
+async function cliquerBoutonTexte(page: Page, textes: string[]): Promise<boolean> {
+  return page.evaluate((cibles) => {
+    const all: Element[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        all.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    for (const el of all) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button') continue;
+      if (el.offsetWidth === 0 || el.offsetHeight === 0) continue;
+      const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+      const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+      if (cibles.some(c => txt === c || aria === c)) {
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  }, textes.map(t => t.toLowerCase()));
+}
+
+/** Remplit le corps du post s'il existe sur la page (facultatif pour les posts image / lien). */
+async function saisirCorpsSiPresent(page: Page, content: string): Promise<boolean> {
+  if (!content.trim()) return false;
+  try {
+    await premierVisible(page, SEL_CORPS, 4000);
+  } catch {
+    return false;
+  }
+  await saisir(page, SEL_CORPS, content, 10, 10000);
+  return true;
+}
+
 export interface PostOptions {
   /** Marquer le post NSFW (18+) */
   nsfw?: boolean;
@@ -582,12 +642,14 @@ export async function postToSubreddit(
   type: string,
   imagePath?: string,
   options: PostOptions = {}
-): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string }> {
+): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string; bodyTyped: boolean }> {
+  // Le corps (et donc un éventuel CTA qu'il contient) a-t-il réellement été saisi ?
+  let bodyTyped = false;
   try {
     const isImage = type === 'image' && imagePath;
     const submitType = isImage ? 'IMAGE' : (type === 'link' && url ? 'LINK' : 'TEXT');
     const submitUrl = `https://www.reddit.com/r/${subredditName}/submit?type=${submitType}`;
-    await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await allerA(page, submitUrl);
     await delay(2000, 4000);
 
     await dismissPopups(page);
@@ -597,7 +659,7 @@ export async function postToSubreddit(
     // puis rechargement de la page de soumission (rien n'a encore été envoyé)
     if (await detecterAntiBot(page)) {
       if (!options.onAntiBot || !(await options.onAntiBot())) throw new Error(MSG_ANTI_BOT);
-      await page.goto(submitUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await allerA(page, submitUrl);
       await delay(2000, 4000);
       await dismissPopups(page);
       if (await detecterAntiBot(page)) throw new Error(MSG_ANTI_BOT);
@@ -607,18 +669,34 @@ export async function postToSubreddit(
     await delay(500, 1000);
 
     if (isImage && imagePath) {
-      // Upload image via input[type="file"]
+      // Nouveau formulaire Reddit : le champ fichier peut n'exister qu'après « Ajouter une image »
       const fileInput = await page.$('pierce/input[type="file"]');
       if (fileInput) {
         await (fileInput as any).uploadFile(imagePath);
-        await delay(3000, 5000);
       } else {
-        throw new Error('Champ upload image introuvable sur la page de soumission Reddit');
+        const [chooser] = await Promise.all([
+          page.waitForFileChooser({ timeout: 10000 }),
+          cliquerBoutonTexte(page, ['ajouter une image', 'add image', 'ajouter des images', 'add images', 'images & video', 'images et vidéos', 'upload']),
+        ]).catch(() => [null] as const);
+        if (!chooser) throw new Error('Champ upload image introuvable sur la page de soumission Reddit');
+        await chooser.accept([imagePath]);
       }
+      await delay(4000, 6000);
+      // Texte sous l'image (CTA) si le subreddit le permet
+      bodyTyped = await saisirCorpsSiPresent(page, content);
     } else if (submitType === 'LINK' && url) {
+      // Nouveau formulaire Reddit : le champ lien n'apparaît qu'après « Ajouter un lien »
+      try {
+        await premierVisible(page, SEL_LIEN, 3000);
+      } catch {
+        await cliquerBoutonTexte(page, ['ajouter un lien', 'add link', 'add a link']);
+        await delay(1000, 1500);
+      }
       await saisir(page, SEL_LIEN, url, 10, 20000);
+      bodyTyped = await saisirCorpsSiPresent(page, content);
     } else if (content) {
       await saisir(page, SEL_CORPS, content, 10, 20000);
+      bodyTyped = true;
     }
 
     await delay(1000, 2000);
@@ -733,6 +811,7 @@ export async function postToSubreddit(
       publishedUrl,
       error: '',
       screenshotPath: '',
+      bodyTyped,
     };
   } catch (err) {
     let screenshotPath = '';
@@ -743,7 +822,7 @@ export async function postToSubreddit(
       await page.screenshot({ path: filepath, fullPage: true });
       screenshotPath = `/api/screenshots/${filename}`;
     } catch {}
-    return { success: false, publishedUrl: '', error: String(err), screenshotPath };
+    return { success: false, publishedUrl: '', error: String(err), screenshotPath, bodyTyped };
   }
 }
 
@@ -769,12 +848,96 @@ function adaptTitle(baseTitle: string, subreddit: any): string {
   return title.trim().slice(0, 300);
 }
 
-function getPostType(campaignUrl: string, campaignImagePath: string, subreddit: any): string {
+export interface CtaResultat {
+  /** Emplacement effectif (body devient comment si le formulaire n'avait pas de champ texte) */
+  placement: CtaPlacement;
+  raison: string;
+  /** Les règles semblent interdire la promo même en commentaire */
+  risque: boolean;
+  /** CTA effectivement publié */
+  ok: boolean;
+  error: string;
+  texte: string;
+}
+
+type ResultatPost = Awaited<ReturnType<typeof postToSubreddit>>;
+
+/**
+ * Publie le post puis place le CTA : dans le corps ou en premier commentaire selon
+ * les règles du subreddit (voir deciderPlacementCta). Si le CTA devait aller dans le
+ * corps mais que le formulaire n'avait pas de champ texte, il est posté en commentaire.
+ */
+export async function publierAvecCta(
+  page: Page,
+  args: {
+    subreddit: SubPourCta & { name: string };
+    title: string;
+    content: string;
+    url: string;
+    type: string;
+    imagePath?: string;
+    options?: PostOptions;
+    cta: string;
+    ctaMode: string;
+  },
+): Promise<{ result: ResultatPost; cta: CtaResultat | null }> {
+  const { subreddit, title, content, url, type, imagePath, options } = args;
+  if (!args.cta.trim()) {
+    return { result: await postToSubreddit(page, subreddit.name, title, content, url, type, imagePath, options), cta: null };
+  }
+
+  const decision = deciderPlacementCta(subreddit, args.ctaMode, args.cta);
+  const texte = decision.sansEmojis ? retirerEmojis(args.cta) : args.cta.trim();
+  const cta: CtaResultat = { placement: decision.placement, raison: decision.raison, risque: decision.risque, ok: false, error: '', texte };
+
+  const contenu = decision.placement === 'body' ? ajouterCtaAuCorps(content, texte) : content;
+  const result = await postToSubreddit(page, subreddit.name, title, contenu, url, type, imagePath, options);
+  if (!result.success || decision.placement === 'none') return { result, cta };
+
+  if (decision.placement === 'body') {
+    if (result.bodyTyped) {
+      cta.ok = true;
+      return { result, cta };
+    }
+    cta.placement = 'comment';
+    cta.raison += ' — pas de champ texte dans le formulaire, CTA mis en commentaire';
+  }
+
+  if (!result.publishedUrl.includes('/comments/')) {
+    cta.error = 'URL du post inconnue : impossible de commenter';
+    return { result, cta };
+  }
+  await delay(3000, 6000);
+  const com = await posterCommentaire(page, result.publishedUrl, texte);
+  cta.ok = com.ok;
+  cta.error = com.error;
+  return { result, cta };
+}
+
+/** Ligne de log décrivant ce qui a été fait du CTA. */
+export function messageCta(sub: string, cta: CtaResultat): { level: 'info' | 'warning'; event: string; message: string } {
+  const risque = cta.risque ? ' ⚠ Les règles semblent interdire la promo aussi en commentaire : risque de retrait.' : '';
+  if (cta.placement === 'none') return { level: 'info', event: 'cta:none', message: `r/${sub} : ${cta.raison}` };
+  if (cta.placement === 'body') {
+    return { level: cta.risque ? 'warning' : 'info', event: 'cta:body', message: `CTA placé dans le corps du post r/${sub} (${cta.raison}).${risque}` };
+  }
+  if (cta.ok) {
+    return { level: cta.risque ? 'warning' : 'info', event: 'comment:success', message: `CTA posté en commentaire sous le post r/${sub} (${cta.raison}).${risque}` };
+  }
+  return { level: 'warning', event: 'comment:failed', message: `CTA non posté en commentaire sur r/${sub} (le post est bien publié) : ${cta.error}` };
+}
+
+/**
+ * Type de post selon la campagne et le subreddit.
+ * Pour Reddit, « liens uniquement » (postType link) accepte aussi les images :
+ * une campagne avec image publie donc l'image, et l'URL ne sert que s'il n'y a pas d'image.
+ */
+export function getPostType(campaignUrl: string, campaignImagePath: string, subreddit: { postType?: string }): string {
   const subType = subreddit.postType || 'any';
-  if (subType === 'link') return 'link';
   if (subType === 'self') return 'text';
   if (campaignImagePath) return 'image';
-  return campaignUrl ? 'link' : 'text';
+  if (campaignUrl) return 'link';
+  return subType === 'link' ? 'link' : 'text';
 }
 
 export async function runCampaign(campaignId: string, userId: string): Promise<void> {
@@ -808,7 +971,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           title: campaign.title,
           content: campaign.content,
           url: campaign.url,
-          type: campaign.url ? 'link' : 'text',
+          type: campaign.imagePath ? 'image' : campaign.url ? 'link' : 'text',
           nsfw: campaign.nsfw,
           campaignId,
           userId,
@@ -831,25 +994,29 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await delay(1000, 2000);
 
+    // CTA de la campagne, sinon celui du compte Reddit ({telegram_username}, {telegram_url} remplacés)
+    const ctaCampagne = campaign.ctaMode === 'none' ? '' : resoudreCta(campaign.account, campaign.ctaText);
+
     let succeeded = 0;
     let failedCount = 0;
     let skippedCount = 0;
 
-    const estIgnore = (s: { postType: string }) => s.postType === 'link' && !campaign.url;
+    // Subreddit « liens uniquement » sans URL ni image dans la campagne : rien à publier
+    const estIgnore = (s: { postType: string }) => s.postType === 'link' && !campaign.url && !campaign.imagePath;
 
     for (const [index, cs] of campaign.subreddits.entries()) {
       if (state.cancel) break;
 
       const sub = cs.subreddit;
 
-      if (sub.postType === 'link' && !campaign.url) {
+      if (estIgnore(sub)) {
         await prisma.executionLog.create({
           data: {
             campaignId,
             userId,
             level: 'warning',
             event: 'publication:skipped',
-            message: `r/${sub.name} ignoré — subreddit lien uniquement mais pas d'URL dans la campagne`,
+            message: `r/${sub.name} ignoré — subreddit liens/images uniquement mais ni URL ni image dans la campagne`,
           },
         });
         skippedCount++;
@@ -881,15 +1048,16 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         },
       });
 
-      const result = await postToSubreddit(
-        page,
-        sub.name,
-        adaptedTitle,
-        campaign.content,
-        campaign.url,
-        postType,
-        campaign.imagePath,
-        {
+      const { result, cta } = await publierAvecCta(page, {
+        subreddit: sub,
+        title: adaptedTitle,
+        content: campaign.content,
+        url: campaign.url,
+        type: postType,
+        imagePath: campaign.imagePath,
+        cta: ctaCampagne,
+        ctaMode: campaign.ctaMode,
+        options: {
           nsfw: campaign.nsfw,
           subIsNsfw: sub.isNsfw,
           onAntiBot: () => attendreValidationManuelle(page, {
@@ -897,7 +1065,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
             state, headless, timeoutMs: captchaTimeoutMs,
           }),
         },
-      );
+      });
 
       await prisma.publication.update({
         where: { id: publication.id },
@@ -926,6 +1094,14 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
 
       if (result.success) {
         succeeded++;
+
+        if (cta) {
+          const m = messageCta(sub.name, cta);
+          await prisma.executionLog.create({
+            data: { campaignId, userId, publicationId: publication.id, level: m.level, event: m.event, message: m.message },
+          });
+        }
+
         try {
           const existing = await prisma.subredditWatch.findUnique({
             where: { subredditId_userId: { subredditId: cs.subredditId, userId } },

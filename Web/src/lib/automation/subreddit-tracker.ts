@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { compteTracking } from './tracking-account';
 import { launchBrowser } from './browser';
 import { findBrowserByUsername } from './browser-registry';
 import type { Browser, Page } from 'puppeteer-core';
@@ -99,21 +100,34 @@ export async function checkSubredditTracking(): Promise<void> {
 
   if (dueWatches.length === 0) return;
 
-  const firstAccount = await prisma.redditAccount.findFirst({
-    where: { status: 'connected' },
-    select: { username: true },
-  });
+  // Un passage par utilisateur, avec le compte Reddit choisi sur la page Tracking
+  const parUtilisateur = new Map<string, typeof dueWatches>();
+  for (const w of dueWatches) {
+    const liste = parUtilisateur.get(w.userId) ?? [];
+    liste.push(w);
+    parUtilisateur.set(w.userId, liste);
+  }
 
+  for (const [userId, groupe] of parUtilisateur) {
+    const compte = await compteTracking(userId);
+    await releverGroupe(compte.ok ? compte.account.username : null, groupe);
+  }
+}
+
+async function releverGroupe(
+  username: string | null,
+  dueWatches: Array<{ id: string; subredditId: string; subreddit: { name: string } }>,
+): Promise<void> {
   let browser: Browser | null = null;
   let shouldClose = false;
 
   try {
-    if (firstAccount) {
-      const existing = findBrowserByUsername(firstAccount.username);
+    if (username) {
+      const existing = findBrowserByUsername(username);
       if (existing) {
         browser = existing.browser;
       } else {
-        browser = await launchBrowser(firstAccount.username, { headless: true });
+        browser = await launchBrowser(username, { headless: true });
         shouldClose = true;
       }
     } else {

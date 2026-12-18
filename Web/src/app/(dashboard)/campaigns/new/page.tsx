@@ -9,6 +9,12 @@ import { Badge } from '@/components/ui/badge';
 import {
   CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2, Upload, X, Image as ImageIcon,
 } from 'lucide-react';
+import {
+  deciderPlacementCta, resoudreCta, evaluerPromo, passeFiltrePromo, FILTRES_PROMO,
+  type CtaMode, type FiltrePromo,
+} from '@/lib/cta';
+import { PromoBadge } from '@/components/PromoBadge';
+import { CtaField } from '@/components/CtaField';
 
 interface TrackedSubreddit {
   id: string;
@@ -21,6 +27,8 @@ interface TrackedSubreddit {
     titleRequired: string;
     isNsfw: boolean;
     isAccessible: boolean;
+    rules: string;
+    postingRules: string;
   };
 }
 
@@ -28,6 +36,9 @@ interface Account {
   id: string;
   username: string;
   status: string;
+  ctaText: string;
+  telegramUrl: string;
+  telegramUsername: string;
 }
 
 export default function NewCampaignPage() {
@@ -49,6 +60,10 @@ export default function NewCampaignPage() {
   const [imagePreview, setImagePreview] = useState('');
   const [uploading, setUploading] = useState(false);
   const [nsfw, setNsfw] = useState(false);
+  const [ctaText, setCtaText] = useState('');
+  const [ctaMode, setCtaMode] = useState<CtaMode>('auto');
+  const [ctaPerso, setCtaPerso] = useState(false);
+  const [promoFiltre, setPromoFiltre] = useState<FiltrePromo>('all');
   const [mode, setMode] = useState('manual');
 
   useEffect(() => {
@@ -73,6 +88,18 @@ export default function NewCampaignPage() {
     load();
   }, []);
 
+  // Subreddits affichés selon le filtre « Promo / CTA » (règles de chaque subreddit)
+  const visibleSubs = trackedSubs.filter(t => passeFiltrePromo(evaluerPromo(t.subreddit).niveau, promoFiltre));
+
+  function changerFiltrePromo(f: FiltrePromo) {
+    setPromoFiltre(f);
+    // Désélectionner les subreddits masqués par le filtre
+    setSelectedSubs(prev => new Set([...prev].filter(id => {
+      const t = trackedSubs.find(x => x.subreddit.id === id);
+      return t ? passeFiltrePromo(evaluerPromo(t.subreddit).niveau, f) : false;
+    })));
+  }
+
   function toggleSub(subId: string) {
     setSelectedSubs(prev => {
       const next = new Set(prev);
@@ -83,10 +110,10 @@ export default function NewCampaignPage() {
   }
 
   function selectAll() {
-    if (selectedSubs.size === trackedSubs.length) {
+    if (allSelected) {
       setSelectedSubs(new Set());
     } else {
-      setSelectedSubs(new Set(trackedSubs.map(t => t.subreddit.id)));
+      setSelectedSubs(new Set(visibleSubs.map(t => t.subreddit.id)));
     }
   }
 
@@ -142,6 +169,8 @@ export default function NewCampaignPage() {
           url,
           imagePath,
           nsfw,
+          ctaText: ctaPerso ? ctaText : '',
+          ctaMode,
           mode,
           subredditIds: Array.from(selectedSubs),
         }),
@@ -167,8 +196,16 @@ export default function NewCampaignPage() {
     );
   }
 
-  const allSelected = selectedSubs.size === trackedSubs.length && trackedSubs.length > 0;
+  const allSelected = visibleSubs.length > 0 && visibleSubs.every(t => selectedSubs.has(t.subreddit.id));
   const nsfwSubSelected = trackedSubs.some(t => t.subreddit.isNsfw && selectedSubs.has(t.subreddit.id));
+
+  const compte = accounts.find(a => a.id === accountId) || null;
+  const ctaResolu = ctaMode === 'none' ? '' : resoudreCta(compte, ctaPerso ? ctaText : '');
+  const ctaRisque = ctaResolu
+    ? trackedSubs
+        .filter(t => selectedSubs.has(t.subreddit.id) && deciderPlacementCta(t.subreddit, ctaMode, ctaResolu).risque)
+        .map(t => t.subreddit.name)
+    : [];
 
   return (
     <div className="w-full">
@@ -227,15 +264,39 @@ export default function NewCampaignPage() {
             <div className="flex items-center justify-between">
               <CardTitle>Subreddits cibles</CardTitle>
               <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground">{selectedSubs.size}/{trackedSubs.length} sélectionné{selectedSubs.size !== 1 ? 's' : ''}</span>
+                <span className="text-sm text-muted-foreground">{selectedSubs.size}/{visibleSubs.length} sélectionné{selectedSubs.size !== 1 ? 's' : ''}</span>
                 <Button type="button" variant="outline" size="sm" onClick={selectAll}>
                   {allSelected ? <CheckSquare className="h-4 w-4 mr-1" /> : <Square className="h-4 w-4 mr-1" />}
                   {allSelected ? 'Désélectionner tout' : 'Tout sélectionner'}
                 </Button>
               </div>
             </div>
+            {trackedSubs.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <label htmlFor="filtre-promo" className="text-sm font-medium">Promo / CTA :</label>
+                <select
+                  id="filtre-promo"
+                  value={promoFiltre}
+                  onChange={e => changerFiltrePromo(e.target.value as FiltrePromo)}
+                  className="h-8 rounded-md border border-input bg-background text-foreground px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {FILTRES_PROMO.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+                {promoFiltre !== 'all' && (
+                  <span className="text-xs text-muted-foreground">
+                    {trackedSubs.length - visibleSubs.length} masqué{trackedSubs.length - visibleSubs.length > 1 ? 's' : ''} (règles contre la promo ou pas encore vérifiées)
+                  </span>
+                )}
+              </div>
+            )}
           </CardHeader>
           <CardContent>
+            {trackedSubs.length > 0 && visibleSubs.length === 0 && (
+              <div className="text-center py-6 text-muted-foreground text-sm">
+                Aucun subreddit suivi n&apos;accepte la promo selon ses règles. Utilisez le filtre « Promo / CTA » du
+                <a href="/tracking" className="text-primary underline mx-1">Tracking auto</a>pour en trouver.
+              </div>
+            )}
             {trackedSubs.length === 0 ? (
               <div className="text-center py-6 text-muted-foreground">
                 <p>Aucun subreddit suivi.</p>
@@ -243,9 +304,11 @@ export default function NewCampaignPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                {trackedSubs.map(t => {
+                {visibleSubs.map(t => {
                   const isSelected = selectedSubs.has(t.subreddit.id);
+                  const promo = evaluerPromo(t.subreddit);
                   const titleReq = parseJson(t.subreddit.titleRequired);
+                  const ctaSub = ctaResolu ? deciderPlacementCta(t.subreddit, ctaMode, ctaResolu) : null;
 
                   return (
                     <div
@@ -270,6 +333,7 @@ export default function NewCampaignPage() {
                               </span>
                             )}
                             {t.subreddit.isNsfw && <Badge variant="destructive" className="text-[10px]">NSFW</Badge>}
+                            <PromoBadge niveau={promo.niveau} raison={promo.raison} explicite={promo.explicite} />
                             {t.subreddit.postType !== 'any' && (
                               <Badge variant="outline" className="text-[10px]">
                                 {t.subreddit.postType === 'self' ? 'Texte seul' : 'Lien seul'}
@@ -288,6 +352,14 @@ export default function NewCampaignPage() {
                           <Badge variant="outline" className="text-[10px]">
                             Titre: {titleReq.join(', ')}
                           </Badge>
+                        )}
+                        {ctaSub && ctaSub.placement !== 'none' && (
+                          <span title={ctaSub.raison + (ctaSub.sansEmojis ? ' · emojis retirés (règle du subreddit)' : '')}>
+                            <Badge variant={ctaSub.risque ? 'warning' : 'secondary'} className="text-[10px]">
+                              {ctaSub.risque && <AlertTriangle className="h-3 w-3 mr-1" />}
+                              CTA : {ctaSub.placement === 'body' ? 'dans le post' : 'en commentaire'}
+                            </Badge>
+                          </span>
                         )}
                       </div>
                     </div>
@@ -331,6 +403,16 @@ export default function NewCampaignPage() {
                 type="url"
                 placeholder="https://example.com"
               />
+              <p className="text-xs text-muted-foreground">
+                Publie un post « lien » vers cette adresse. Pour une campagne photo, laissez vide : mettez le lien
+                Telegram dans le contenu ou le premier commentaire.
+              </p>
+              {url.trim() && imagePath && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3 w-3 inline mr-1" />
+                  Image et URL renseignées : c&apos;est l&apos;image qui sera publiée, l&apos;URL sera ignorée.
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Image (pour posts image)</label>
@@ -368,6 +450,34 @@ export default function NewCampaignPage() {
                 </label>
               )}
             </div>
+            <CtaField
+              compte={compte}
+              cible="campagne"
+              mode={ctaMode}
+              onMode={setCtaMode}
+              perso={ctaPerso}
+              onPerso={setCtaPerso}
+              texte={ctaText}
+              onTexte={setCtaText}
+              aideAuto={
+                <>
+                    <p className="text-xs text-muted-foreground">
+                      <strong>Automatique :</strong> le CTA est ajouté dans le corps du post (même quand les posts lien sont interdits).
+                      Il passe en premier commentaire quand les règles du subreddit interdisent la promo ou la mention de comptes,
+                      quand le subreddit n&apos;accepte pas de texte, ou si le formulaire n&apos;a pas de champ texte.
+                      Les emojis sont retirés là où les règles les interdisent. Le placement prévu est indiqué sur chaque subreddit ci-dessus.
+                    </p>
+                    {ctaRisque.length > 0 && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        <AlertTriangle className="h-3 w-3 inline mr-1" />
+                        Les règles de {ctaRisque.map(n => `r/${n}`).join(', ')} semblent interdire la promo aussi à l&apos;endroit prévu
+                        (souvent « partout », commentaires compris). Le CTA y sera quand même posté : risque de retrait ou de ban —
+                        choisissez « Pas de CTA » ou retirez ces subreddits si besoin.
+                      </p>
+                    )}
+                </>
+              }
+            />
             <div className="space-y-2 rounded-lg border p-3">
               <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
                 <input

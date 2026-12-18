@@ -5,14 +5,96 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Trash2, Globe, RefreshCw, LogIn } from 'lucide-react';
+import { Plus, Trash2, Globe, RefreshCw, LogIn, Send, ChevronDown, ChevronUp } from 'lucide-react';
+import { resoudreCta, DEFAULT_CTA_TEMPLATE } from '@/lib/cta';
 
 type Account = {
   id: string;
   username: string;
   status: string;
   lastConnected: string | null;
+  ctaText: string;
+  telegramUrl: string;
+  telegramUsername: string;
 };
+
+type CtaForm = { ctaText: string; telegramUrl: string; telegramUsername: string };
+
+/** Paramètres CTA d'un compte : nom d'utilisateur et lien Telegram, texte du CTA */
+function CtaSettings({ account, onSaved }: { account: Account; onSaved: () => void }) {
+  const [form, setForm] = useState<CtaForm>({
+    ctaText: account.ctaText || '',
+    telegramUrl: account.telegramUrl || '',
+    telegramUsername: account.telegramUsername || '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const modifie = form.ctaText !== (account.ctaText || '')
+    || form.telegramUrl !== (account.telegramUrl || '')
+    || form.telegramUsername !== (account.telegramUsername || '');
+  const apercu = resoudreCta(form);
+
+  function set<K extends keyof CtaForm>(k: K, v: string) {
+    setForm(f => ({ ...f, [k]: v }));
+    setMsg(null);
+  }
+
+  async function save() {
+    setSaving(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/accounts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: account.id, ...form }),
+      });
+      const data = await res.json();
+      if (!res.ok) setMsg({ ok: false, text: data.error || 'Erreur' });
+      else {
+        setMsg({ ok: true, text: 'Enregistré' });
+        onSaved();
+      }
+    } catch {
+      setMsg({ ok: false, text: 'Erreur réseau' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 border-t pt-3">
+      <div className="grid grid-cols-1 gap-2">
+        <label className="text-xs font-medium">Nom d&apos;utilisateur Telegram
+          <Input value={form.telegramUsername} onChange={e => set('telegramUsername', e.target.value)} placeholder="@MonCompte" className="mt-1" />
+        </label>
+        <label className="text-xs font-medium">Lien Telegram
+          <Input value={form.telegramUrl} onChange={e => set('telegramUrl', e.target.value)} placeholder="https://t.me/MonCompte (déduit du nom si vide)" className="mt-1" />
+        </label>
+        <label className="text-xs font-medium">Texte du CTA
+          <textarea
+            value={form.ctaText}
+            onChange={e => set('ctaText', e.target.value)}
+            rows={3}
+            placeholder={DEFAULT_CTA_TEMPLATE}
+            className="mt-1 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          />
+        </label>
+        <p className="text-xs text-muted-foreground">
+          Variables : <code>{'{telegram_username}'}</code>, <code>{'{telegram_url}'}</code>. Vide = texte par défaut ci-dessus.
+        </p>
+      </div>
+      <div className="rounded-md bg-muted p-2 text-xs">
+        <span className="font-medium">Aperçu : </span>
+        {apercu ? <span className="whitespace-pre-wrap">{apercu}</span> : <span className="text-muted-foreground">aucun CTA (renseignez au moins le Telegram)</span>}
+      </div>
+      <div className="flex items-center gap-3">
+        <Button size="sm" onClick={save} disabled={saving || !modifie}>{saving ? 'Enregistrement…' : 'Enregistrer'}</Button>
+        {msg && <span className={`text-xs ${msg.ok ? 'text-green-600' : 'text-destructive'}`}>{msg.text}</span>}
+      </div>
+    </div>
+  );
+}
 
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -20,6 +102,7 @@ export default function AccountsPage() {
   const [password, setPassword] = useState('');
   const [isPending, startTransition] = useTransition();
   const [actionMsg, setActionMsg] = useState('');
+  const [ctaOuvert, setCtaOuvert] = useState<string | null>(null);
 
   async function load() {
     const res = await fetch('/api/accounts');
@@ -182,6 +265,22 @@ export default function AccountsPage() {
                     Supprimer
                   </Button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setCtaOuvert(ctaOuvert === a.id ? null : a.id)}
+                  className="flex w-full items-center justify-between text-sm font-medium hover:text-primary"
+                  aria-expanded={ctaOuvert === a.id}
+                >
+                  <span className="flex items-center gap-2">
+                    <Send className="h-3 w-3" />
+                    CTA &amp; Telegram
+                    {a.telegramUsername || a.telegramUrl
+                      ? <Badge variant="secondary" className="font-normal">{a.telegramUsername ? (a.telegramUsername.startsWith('@') ? a.telegramUsername : `@${a.telegramUsername}`) : 'lien configuré'}</Badge>
+                      : <span className="text-xs font-normal text-muted-foreground">non configuré</span>}
+                  </span>
+                  {ctaOuvert === a.id ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+                {ctaOuvert === a.id && <CtaSettings key={a.id} account={a} onSaved={load} />}
               </CardContent>
             </Card>
           ))}

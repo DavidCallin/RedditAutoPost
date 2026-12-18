@@ -1,6 +1,10 @@
 import type { Page } from 'puppeteer-core';
 import { prisma } from '@/lib/db';
-import { fetchSubredditRules, updateSubredditRules, searchSubreddits } from './subreddit-rules';
+import {
+  fetchSubredditRules, updateSubredditRules, searchSubreddits, fetchReglesPromo, redditJson,
+  RedditError, ERREURS_SYSTEMIQUES, estErreurSubreddit,
+} from './subreddit-rules';
+import { evaluerPromo, passeFiltrePromo, type FiltrePromo, type NiveauPromo } from '@/lib/cta';
 
 export const trackingSubredditSelect = {
   id: true, name: true, subscribers: true,
@@ -9,7 +13,16 @@ export const trackingSubredditSelect = {
   isAccessible: true, isNsfw: true, lastRulesCheck: true,
 };
 
-export type TrackStatus = 'created' | 'reactivated' | 'already' | 'not_found';
+export type TrackStatus = 'created' | 'reactivated' | 'already' | 'not_found' | 'limited' | 'blocked' | 'error';
+
+/** Statut de suivi correspondant à une erreur Reddit */
+export function statutErreur(e: unknown): TrackStatus {
+  if (!(e instanceof RedditError)) return 'error';
+  if (e.code === 'rate_limited') return 'limited';
+  if (e.code === 'not_found' || e.code === 'private') return 'not_found';
+  if (e.code === 'server' || e.code === 'network') return 'error';
+  return 'blocked';
+}
 
 /**
  * Récupère les règles d'un subreddit, l'enregistre et le suit pour l'utilisateur.
@@ -17,8 +30,14 @@ export type TrackStatus = 'created' | 'reactivated' | 'already' | 'not_found';
  */
 export async function trackSubreddit(page: Page, userId: string, rawName: string) {
   const name = rawName.replace(/^r\//, '').trim().toLowerCase();
-  const info = await fetchSubredditRules(page, name);
-  if (!info) return { status: 'not_found' as TrackStatus, watch: null };
+  let info;
+  try {
+    info = await fetchSubredditRules(page, name);
+  } catch (e) {
+    // Reddit a refusé la requête : rien n'est enregistré (pas de règles vides)
+    return { status: statutErreur(e), watch: null, error: e instanceof Error ? e.message : String(e) };
+  }
+  if (!info) return { status: 'not_found' as TrackStatus, watch: null, error: 'Subreddit introuvable, privé ou banni' };
 
   let subreddit = await prisma.subreddit.findUnique({ where: { name: info.name.toLowerCase() } });
   if (!subreddit) {
@@ -57,6 +76,11 @@ export interface SubredditCandidate {
   isNsfw: boolean;
   description: string;
   postsLast24h: number;
+  /** Activité non mesurée (requête refusée) */
+  activiteInconnue?: boolean;
+  /** Compatibilité promo / CTA (si les règles ont été vérifiées) */
+  promo?: NiveauPromo;
+  promoRaison?: string;
 }
 
 /** Découpe « redhead, ginger\nbangs » en mots-clés uniques (10 max). */
@@ -74,19 +98,29 @@ export function parseKeywords(raw: string): string[] {
 
 /** Nombre de posts publiés sur les dernières 24h (plafonné à 100 par l'API Reddit). */
 async function countPostsLast24h(page: Page, subredditName: string): Promise<number> {
-  return page.evaluate(async (sub) => {
-    try {
-      const r = await fetch(`/r/${sub}/new.json?limit=100`, { credentials: 'include' });
-      if (r.status !== 200) return 0;
-      const data = await r.json();
-      const limite = Date.now() / 1000 - 86400;
-      return (data?.data?.children || []).filter((c: any) => (c?.data?.created_utc ?? 0) > limite).length;
-    } catch { return 0; }
-  }, subredditName);
+  const data = await redditJson(page, `/r/${subredditName}/new.json?limit=100`);
+  const limite = Date.now() / 1000 - 86400;
+  return (data?.data?.children || []).filter((c: any) => (c?.data?.created_utc ?? 0) > limite).length;
+}
+
+/**
+ * Coupe-circuit : une erreur systémique (limite, anti-bot, session, âge) arrête tout de suite ;
+ * les autres erreurs (réseau, 403 isolé…) arrêtent après 3 échecs d'affilée.
+ */
+class CoupeCircuit {
+  private echecs = 0;
+  ok() { this.echecs = 0; }
+  echec(e: unknown) {
+    if (estErreurSubreddit(e)) return;
+    if (e instanceof RedditError && ERREURS_SYSTEMIQUES.includes(e.code)) throw e;
+    if (++this.echecs >= 3) throw e;
+  }
 }
 
 /**
  * Cherche les subreddits liés aux mots-clés et retourne les `count` plus grands et plus actifs.
+ * Avec un filtre promo, seuls les subreddits dont les règles acceptent la promo / les liens
+ * vers d'autres comptes (Telegram, OnlyFans, MYM…) sont retenus.
  * Classement : rang par abonnés + rang par posts/24h (le plus petit total gagne),
  * égalité départagée par le nombre d'abonnés.
  */
@@ -95,10 +129,13 @@ export async function findTopSubreddits(
   keywords: string[],
   count: number,
   nsfwFilter: NsfwFilter,
-): Promise<SubredditCandidate[]> {
+  promoFilter: FiltrePromo = 'all',
+): Promise<{ top: SubredditCandidate[]; rejetes: SubredditCandidate[] }> {
   const byName = new Map<string, SubredditCandidate>();
+  const circuit = new CoupeCircuit();
 
   for (const kw of keywords) {
+    // Une recherche refusée par Reddit arrête tout : RedditError remonte à l'appelant
     const results = await searchSubreddits(page, kw, 25);
     for (const r of results) {
       if (nsfwFilter === 'nsfw' && !r.isNsfw) continue;
@@ -109,14 +146,44 @@ export async function findTopSubreddits(
     await new Promise(res => setTimeout(res, 1000));
   }
 
-  // On ne mesure l'activité que des plus gros candidats, pour limiter les requêtes
-  const pool = [...byName.values()]
-    .sort((a, b) => b.subscribers - a.subscribers)
-    .slice(0, Math.min(count * 3, 30));
+  const taillePool = Math.min(count * 3, 30);
+  const parTaille = [...byName.values()].sort((a, b) => b.subscribers - a.subscribers);
+  const rejetes: SubredditCandidate[] = [];
+  let pool: SubredditCandidate[];
+
+  if (promoFilter === 'all') {
+    // On ne mesure l'activité que des plus gros candidats, pour limiter les requêtes
+    pool = parTaille.slice(0, taillePool);
+  } else {
+    // Vérifie les règles des plus gros candidats jusqu'à en avoir assez de compatibles
+    pool = [];
+    for (const c of parTaille.slice(0, 60)) {
+      if (pool.length >= taillePool) break;
+      let regles: Awaited<ReturnType<typeof fetchReglesPromo>> = null;
+      try {
+        regles = await fetchReglesPromo(page, c.name);
+        circuit.ok();
+      } catch (e) {
+        circuit.echec(e);
+      }
+      const ev = regles ? evaluerPromo(regles) : null;
+      c.promo = ev?.niveau ?? 'inconnue';
+      c.promoRaison = ev?.raison ?? 'Règles inaccessibles';
+      if (passeFiltrePromo(c.promo, promoFilter)) pool.push(c);
+      else rejetes.push(c);
+      await new Promise(res => setTimeout(res, 800));
+    }
+  }
 
   for (const c of pool) {
-    c.postsLast24h = await countPostsLast24h(page, c.name);
-    await new Promise(res => setTimeout(res, 800));
+    try {
+      c.postsLast24h = await countPostsLast24h(page, c.name);
+      circuit.ok();
+    } catch (e) {
+      circuit.echec(e);
+      c.activiteInconnue = true;
+    }
+    await new Promise(res => setTimeout(res, 1000));
   }
 
   const score = new Map<string, number>();
@@ -125,7 +192,8 @@ export async function findTopSubreddits(
   [...pool].sort((a, b) => b.postsLast24h - a.postsLast24h)
     .forEach((c, i) => score.set(c.name, (score.get(c.name) ?? 0) + i));
 
-  return pool
+  const top = pool
     .sort((a, b) => (score.get(a.name)! - score.get(b.name)!) || b.subscribers - a.subscribers)
     .slice(0, count);
+  return { top, rejetes };
 }

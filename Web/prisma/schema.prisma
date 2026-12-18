@@ -51,6 +51,9 @@ model RedditAccount {
   status        String    @default("disconnected")
   lastConnected DateTime?
   lastUsed      DateTime?
+  ctaText          String @default("") // modèle de CTA ({telegram_username}, {telegram_url})
+  telegramUrl      String @default("")
+  telegramUsername String @default("")
   userId        String
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt     DateTime  @default(now())
@@ -81,6 +84,8 @@ model Campaign {
   url         String    @default("")
   imagePath   String    @default("")
   nsfw        Boolean   @default(false)
+  ctaText     String    @default("") @map("commentText") // CTA propre à la campagne (vide = CTA du compte)
+  ctaMode     String    @default("auto") // auto, body, comment, none
   targetCount Int       @default(3)
   mode        String    @default("manual")
   scheduledAt DateTime?

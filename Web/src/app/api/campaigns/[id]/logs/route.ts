@@ -11,7 +11,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const campaign = await prisma.campaign.findFirst({
     where: { id, userId: session.user.id },
     select: {
-      id: true, name: true, status: true, title: true, content: true, url: true, nsfw: true, mode: true,
+      id: true, name: true, status: true, title: true, content: true, url: true, nsfw: true, ctaText: true, ctaMode: true, mode: true,
       createdAt: true, updatedAt: true,
       account: { select: { username: true } },
       subreddits: {

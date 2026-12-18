@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
 import { findBrowserByUsername } from '@/lib/automation/browser-registry';
 import { trackSubreddit, trackingSubredditSelect } from '@/lib/automation/tracking';
+import { compteTracking } from '@/lib/automation/tracking-account';
 
 export async function GET() {
   const session = await auth();
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
 
   const body = await req.json();
-  const { subredditName } = body;
+  const { subredditName, accountId } = body;
 
   if (!subredditName || typeof subredditName !== 'string') {
     return NextResponse.json({ error: 'subredditName est requis' }, { status: 400 });
@@ -37,13 +38,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Nom de subreddit invalide' }, { status: 400 });
   }
 
-  const account = await prisma.redditAccount.findFirst({
-    where: { userId: session.user.id, status: 'connected' },
-  });
-
-  if (!account) {
-    return NextResponse.json({ error: 'Aucun compte Reddit connecté — connectez un compte pour vérifier les subreddits' }, { status: 400 });
-  }
+  const compte = await compteTracking(session.user.id, typeof accountId === 'string' ? accountId : null);
+  if (!compte.ok) return NextResponse.json({ error: compte.error }, { status: compte.status });
+  const account = compte.account;
 
   let browser = null;
   let shouldClose = false;
@@ -66,7 +63,11 @@ export async function POST(req: Request) {
 
     switch (result.status) {
       case 'not_found':
-        return NextResponse.json({ error: `r/${name} introuvable ou inaccessible` }, { status: 404 });
+        return NextResponse.json({ error: `r/${name} introuvable, privé ou banni` }, { status: 404 });
+      case 'limited':
+      case 'blocked':
+      case 'error':
+        return NextResponse.json({ error: result.error || 'Reddit a refusé la requête' }, { status: result.status === 'limited' ? 429 : 502 });
       case 'already':
         return NextResponse.json({ error: 'Ce subreddit est déjà suivi' }, { status: 409 });
       case 'reactivated':

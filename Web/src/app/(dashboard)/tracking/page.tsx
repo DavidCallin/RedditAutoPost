@@ -9,6 +9,8 @@ import {
   Radar, Users, TrendingUp, Clock, Trash2, Plus, Eye, ArrowUp,
   Search, Shield, FileText, AlertTriangle, Loader2, CheckCircle2, Zap,
 } from 'lucide-react';
+import { evaluerPromo, FILTRES_PROMO, type FiltrePromo, type NiveauPromo } from '@/lib/cta';
+import { PromoBadge } from '@/components/PromoBadge';
 
 interface Snapshot {
   id: string;
@@ -51,12 +53,21 @@ interface SearchResult {
   alreadyTracked: boolean;
 }
 
+interface CompteReddit {
+  id: string;
+  username: string;
+  status: string;
+}
+
 interface AutoResult {
   name: string;
   subscribers: number;
   isNsfw: boolean;
   postsLast24h: number;
-  status: 'created' | 'reactivated' | 'already' | 'not_found' | 'error';
+  promo?: NiveauPromo;
+  promoRaison?: string;
+  activiteInconnue?: boolean;
+  status: 'created' | 'reactivated' | 'already' | 'not_found' | 'limited' | 'blocked' | 'skipped' | 'error';
   error?: string;
 }
 
@@ -64,7 +75,10 @@ const AUTO_STATUS: Record<AutoResult['status'], { label: string; variant: 'succe
   created: { label: 'Ajouté', variant: 'success' },
   reactivated: { label: 'Réactivé', variant: 'success' },
   already: { label: 'Déjà suivi', variant: 'secondary' },
-  not_found: { label: 'Inaccessible', variant: 'destructive' },
+  not_found: { label: 'Introuvable / privé', variant: 'destructive' },
+  limited: { label: 'Limité par Reddit', variant: 'destructive' },
+  blocked: { label: 'Bloqué par Reddit', variant: 'destructive' },
+  skipped: { label: 'Non traité', variant: 'secondary' },
   error: { label: 'Erreur', variant: 'destructive' },
 };
 
@@ -85,9 +99,40 @@ export default function TrackingPage() {
   const [autoKeywords, setAutoKeywords] = useState('');
   const [autoCount, setAutoCount] = useState(3);
   const [autoNsfw, setAutoNsfw] = useState<'all' | 'nsfw' | 'sfw'>('all');
+  const [autoPromo, setAutoPromo] = useState<FiltrePromo>('all');
+  const [autoRejetes, setAutoRejetes] = useState<Array<{ name: string; subscribers: number; promo?: NiveauPromo; promoRaison?: string }>>([]);
   const [autoRunning, setAutoRunning] = useState(false);
   const [autoError, setAutoError] = useState('');
   const [autoResults, setAutoResults] = useState<AutoResult[]>([]);
+  const [autoAlerte, setAutoAlerte] = useState('');
+  const [autoActiviteIncomplete, setAutoActiviteIncomplete] = useState(false);
+
+  const [comptes, setComptes] = useState<CompteReddit[]>([]);
+  const [compteId, setCompteId] = useState('');
+
+  // Comptes Reddit + compte mémorisé pour le tracking (sinon le premier connecté)
+  useEffect(() => {
+    Promise.all([
+      fetch('/api/accounts').then(r => (r.ok ? r.json() : [])),
+      fetch('/api/tracking/account').then(r => (r.ok ? r.json() : {})),
+    ]).then(([liste, pref]: [CompteReddit[], { accountId?: string }]) => {
+      setComptes(liste);
+      const memorise = liste.find(a => a.id === pref.accountId);
+      const defaut = memorise ?? liste.find(a => a.status === 'connected') ?? liste[0];
+      if (defaut) setCompteId(defaut.id);
+    }).catch(() => {});
+  }, []);
+
+  function changerCompte(id: string) {
+    setCompteId(id);
+    fetch('/api/tracking/account', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: id }),
+    }).catch(() => {});
+  }
+
+  const compteChoisi = comptes.find(a => a.id === compteId);
 
   const fetchWatches = useCallback(async () => {
     try {
@@ -111,7 +156,7 @@ export default function TrackingPage() {
       const res = await fetch('/api/tracking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subredditName: newSub.trim() }),
+        body: JSON.stringify({ subredditName: newSub.trim(), accountId: compteId || undefined }),
       });
       if (res.ok) {
         setNewSub('');
@@ -132,7 +177,7 @@ export default function TrackingPage() {
       const res = await fetch('/api/tracking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subredditName: name }),
+        body: JSON.stringify({ subredditName: name, accountId: compteId || undefined }),
       });
       if (res.ok) {
         setSearchResults(prev => prev.map(r =>
@@ -155,7 +200,7 @@ export default function TrackingPage() {
     setSearchError('');
     setSearchResults([]);
     try {
-      const res = await fetch(`/api/tracking/search?q=${encodeURIComponent(searchQuery.trim())}`);
+      const res = await fetch(`/api/tracking/search?q=${encodeURIComponent(searchQuery.trim())}${compteId ? `&accountId=${encodeURIComponent(compteId)}` : ''}`);
       if (res.ok) {
         setSearchResults(await res.json());
       } else {
@@ -175,16 +220,26 @@ export default function TrackingPage() {
     setAutoRunning(true);
     setAutoError('');
     setAutoResults([]);
+    setAutoRejetes([]);
+    setAutoAlerte('');
+    setAutoActiviteIncomplete(false);
     try {
       const res = await fetch('/api/tracking/auto', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ keywords: autoKeywords, count: autoCount, nsfwFilter: autoNsfw }),
+        body: JSON.stringify({ keywords: autoKeywords, count: autoCount, nsfwFilter: autoNsfw, promoFilter: autoPromo, accountId: compteId || undefined }),
       });
       const data = await res.json();
       if (res.ok) {
         setAutoResults(data.results);
-        if (data.results.length === 0) setAutoError('Aucun subreddit trouvé pour ces mots-clés.');
+        setAutoRejetes(data.rejetes || []);
+        setAutoAlerte(data.alerte || '');
+        setAutoActiviteIncomplete(!!data.activiteIncomplete);
+        if (data.results.length === 0) {
+          setAutoError(autoPromo !== 'all'
+            ? 'Aucun subreddit compatible avec la promo trouvé pour ces mots-clés (essayez d\'autres mots-clés ou un filtre moins strict).'
+            : 'Aucun subreddit trouvé pour ces mots-clés.');
+        }
         await fetchWatches();
       } else {
         setAutoError(data.error || 'Erreur');
@@ -256,11 +311,44 @@ export default function TrackingPage() {
 
   return (
     <div className="space-y-8 w-full">
-      <div>
-        <h2 className="text-3xl font-bold tracking-tight">Tracking Subreddits</h2>
-        <p className="text-muted-foreground">
-          Suivi automatique de l&apos;activité, croissance, tendances et règles de publication
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight">Tracking Subreddits</h2>
+          <p className="text-muted-foreground">
+            Suivi automatique de l&apos;activité, croissance, tendances et règles de publication
+          </p>
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="compte-tracking" className="text-sm font-medium">Compte Reddit utilisé</label>
+          {comptes.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Aucun compte : ajoutez-en un dans <a href="/accounts" className="text-primary underline">Comptes</a>.
+            </p>
+          ) : (
+            <>
+              <select
+                id="compte-tracking"
+                value={compteId}
+                onChange={e => changerCompte(e.target.value)}
+                className="flex h-9 min-w-[14rem] rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                {comptes.map(a => (
+                  <option key={a.id} value={a.id}>
+                    u/{a.username}{a.status === 'connected' ? '' : ' (déconnecté)'}
+                  </option>
+                ))}
+              </select>
+              {compteChoisi && compteChoisi.status !== 'connected' ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="h-3 w-3 inline mr-1" />
+                  Compte déconnecté : <a href="/accounts" className="underline">connectez-le</a> ou choisissez-en un autre.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">Recherches, ajouts et relevés toutes les 6 h.</p>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Suivi automatique par mots-clés */}
@@ -309,6 +397,17 @@ export default function TrackingPage() {
                   <option value="sfw">SFW uniquement</option>
                 </select>
               </div>
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Promo / CTA</label>
+                <select
+                  value={autoPromo}
+                  onChange={e => setAutoPromo(e.target.value as FiltrePromo)}
+                  className="flex h-9 rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  title="Ne garder que les subreddits dont les règles acceptent les liens / usernames vers d'autres comptes (Telegram, OnlyFans, MYM…)"
+                >
+                  {FILTRES_PROMO.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+                </select>
+              </div>
               <Button type="submit" disabled={autoRunning || autoKeywords.trim().length < 2}>
                 {autoRunning ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
                 {autoRunning ? 'Recherche et analyse...' : `Trouver et suivre les ${autoCount} meilleurs`}
@@ -316,12 +415,34 @@ export default function TrackingPage() {
             </div>
             {autoRunning && (
               <p className="text-xs text-muted-foreground">
-                Recherche, mesure de l&apos;activité puis récupération des règles : compter environ 30 s à 1 min.
+                Recherche, {autoPromo !== 'all' && <>vérification des règles (promo), </>}mesure de l&apos;activité puis récupération des règles :
+                compter environ {autoPromo !== 'all' ? '1 à 2 min' : '30 s à 1 min'}.
+              </p>
+            )}
+            {autoPromo !== 'all' && !autoRunning && (
+              <p className="text-xs text-muted-foreground">
+                Les règles de chaque subreddit sont lues avant le classement : ceux qui interdisent l&apos;auto-promo,
+                la publicité ou la mention de comptes (Telegram, OnlyFans, MYM, réseaux…) sont écartés.
+                Détection par mots-clés dans les règles : vérifiez quand même les règles avant de publier.
               </p>
             )}
           </form>
           {autoError && <p className="text-sm text-destructive">{autoError}</p>}
 
+          {autoAlerte && (
+            <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertTriangle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+              <span>
+                Ajout interrompu : {autoAlerte}. Les subreddits « Non traité » n&apos;ont pas été ajoutés : relancez plus tard.
+              </span>
+            </div>
+          )}
+          {autoActiviteIncomplete && (
+            <p className="text-xs text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="h-3 w-3 inline mr-1" />
+              L&apos;activité de certains subreddits n&apos;a pas pu être mesurée (« ? ») : le classement est moins fiable.
+            </p>
+          )}
           {autoResults.length > 0 && (
             <div className="rounded-lg border overflow-auto">
               <table className="w-full text-sm">
@@ -331,6 +452,7 @@ export default function TrackingPage() {
                     <th className="text-left p-2 font-medium">Subreddit</th>
                     <th className="text-right p-2 font-medium">Abonnés</th>
                     <th className="text-right p-2 font-medium">Posts/24h</th>
+                    <th className="text-center p-2 font-medium">Promo</th>
                     <th className="text-center p-2 font-medium">Statut</th>
                   </tr>
                 </thead>
@@ -343,10 +465,15 @@ export default function TrackingPage() {
                         {r.isNsfw && <Badge variant="destructive" className="ml-2 text-[10px]">NSFW</Badge>}
                       </td>
                       <td className="p-2 text-right font-mono">{r.subscribers.toLocaleString('fr-FR')}</td>
-                      <td className="p-2 text-right font-mono">{r.postsLast24h >= 100 ? '100+' : r.postsLast24h}</td>
+                      <td className="p-2 text-right font-mono" title={r.activiteInconnue ? 'Activité non mesurée : Reddit a refusé la requête' : undefined}>
+                        {r.activiteInconnue ? '?' : r.postsLast24h >= 100 ? '100+' : r.postsLast24h}
+                      </td>
                       <td className="p-2 text-center">
-                        <Badge variant={AUTO_STATUS[r.status].variant} title={r.error}>
-                          {AUTO_STATUS[r.status].label}
+                        {r.promo ? <PromoBadge niveau={r.promo} raison={r.promoRaison} /> : <span className="text-muted-foreground">—</span>}
+                      </td>
+                      <td className="p-2 text-center">
+                        <Badge variant={AUTO_STATUS[r.status]?.variant ?? 'destructive'} title={r.error}>
+                          {AUTO_STATUS[r.status]?.label ?? r.status}
                         </Badge>
                       </td>
                     </tr>
@@ -354,6 +481,23 @@ export default function TrackingPage() {
                 </tbody>
               </table>
             </div>
+          )}
+          {autoRejetes.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted-foreground">
+                {autoRejetes.length} subreddit{autoRejetes.length > 1 ? 's' : ''} écarté{autoRejetes.length > 1 ? 's' : ''} car leurs règles refusent la promo
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {autoRejetes.map(r => (
+                  <li key={r.name} className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">r/{r.name}</span>
+                    <span className="text-xs text-muted-foreground">{r.subscribers.toLocaleString('fr-FR')} abonnés</span>
+                    {r.promo && <PromoBadge niveau={r.promo} raison={r.promoRaison} />}
+                    {r.promoRaison && <span className="text-xs text-muted-foreground">{r.promoRaison}</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </CardContent>
       </Card>
@@ -513,6 +657,10 @@ export default function TrackingPage() {
                     <div className="flex items-center gap-3 flex-wrap">
                       <CardTitle className="text-lg">r/{w.subreddit.name}</CardTitle>
                       {w.subreddit.isNsfw && <Badge variant="destructive" className="text-xs">NSFW</Badge>}
+                      {(() => {
+                        const ev = evaluerPromo(w.subreddit);
+                        return <PromoBadge niveau={ev.niveau} raison={ev.raison} explicite={ev.explicite} className="text-xs" />;
+                      })()}
                       {growth && (
                         <Badge variant={growth.value >= 0 ? 'success' : 'destructive'} className="text-xs">
                           {growth.label}

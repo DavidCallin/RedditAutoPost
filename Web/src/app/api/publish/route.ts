@@ -3,7 +3,9 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
 import { registerBrowser } from '@/lib/automation/browser-registry';
-import { postToSubreddit } from '@/lib/automation/campaign-runner';
+import { publierAvecCta, messageCta } from '@/lib/automation/campaign-runner';
+import { fetchSubredditRules, updateSubredditRules } from '@/lib/automation/subreddit-rules';
+import { resoudreCta } from '@/lib/cta';
 
 const QUICK_CAMPAIGN_NAME = 'Publications rapides';
 
@@ -29,7 +31,7 @@ export async function POST(req: Request) {
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
 
   const body = await req.json();
-  const { accountId, subreddit, title, content, url, type, nsfw } = body as {
+  const { accountId, subreddit, title, content, url, type, nsfw, ctaText, ctaMode } = body as {
     accountId: string;
     subreddit: string;
     title: string;
@@ -37,6 +39,8 @@ export async function POST(req: Request) {
     url?: string;
     type?: string;
     nsfw?: boolean;
+    ctaText?: string;
+    ctaMode?: string;
   };
 
   if (!accountId || !subreddit || !title) {
@@ -69,20 +73,42 @@ export async function POST(req: Request) {
     await new Promise(r => setTimeout(r, 1500));
 
     let dbSubreddit = await prisma.subreddit.findUnique({ where: { name: subredditName } });
-
-    const result = await postToSubreddit(
-      page,
-      subredditName,
-      title,
-      content || '',
-      url || '',
-      type || 'text',
-      undefined,
-      { nsfw: nsfw === true, subIsNsfw: dbSubreddit?.isNsfw ?? false },
-    );
-
     if (!dbSubreddit) {
       dbSubreddit = await prisma.subreddit.create({ data: { name: subredditName } });
+    }
+
+    // CTA : celui saisi, sinon celui du compte ; placement selon les règles du subreddit
+    const mode = ['auto', 'body', 'comment', 'none'].includes(ctaMode || '') ? ctaMode! : 'auto';
+    const cta = mode === 'none' ? '' : resoudreCta(account, (ctaText || '').slice(0, 10000));
+    if (cta && mode === 'auto' && !dbSubreddit.lastRulesCheck) {
+      // Règles jamais récupérées : nécessaires pour décider corps / commentaire
+      try {
+        const info = await fetchSubredditRules(page, subredditName);
+        if (info) {
+          await updateSubredditRules(dbSubreddit.id, info);
+          dbSubreddit = (await prisma.subreddit.findUnique({ where: { id: dbSubreddit.id } }))!;
+        }
+      } catch {
+        // on publie quand même : placement par défaut
+      }
+    }
+
+    const { result, cta: ctaResult } = await publierAvecCta(page, {
+      subreddit: { ...dbSubreddit, name: subredditName },
+      title,
+      content: content || '',
+      url: (url || '').trim(),
+      type: type || 'text',
+      cta,
+      ctaMode: mode,
+      options: { nsfw: nsfw === true, subIsNsfw: dbSubreddit.isNsfw },
+    });
+
+    if (result.success && ctaResult) {
+      const m = messageCta(subredditName, ctaResult);
+      await prisma.executionLog.create({
+        data: { userId: session.user.id, level: m.level, event: m.event, message: m.message },
+      });
     }
 
     // Enregistrer la publication pour qu'elle soit suivie dans Performances
@@ -154,6 +180,7 @@ export async function POST(req: Request) {
       success: result.success,
       publishedUrl: result.publishedUrl,
       error: result.error,
+      cta: ctaResult && { placement: ctaResult.placement, raison: ctaResult.raison, risque: ctaResult.risque, ok: ctaResult.ok, error: ctaResult.error },
     });
   } catch (err) {
     await prisma.executionLog.create({

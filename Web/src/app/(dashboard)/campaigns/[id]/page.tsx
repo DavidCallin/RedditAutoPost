@@ -9,6 +9,7 @@ import {
   ArrowLeft, CheckCircle2, XCircle, AlertTriangle, Clock, Image,
   ExternalLink, Loader2, ChevronDown, ChevronUp, Info,
 } from 'lucide-react';
+import { CTA_MODES } from '@/lib/cta';
 import Link from 'next/link';
 import { CampaignLiveBanner, type LiveProgress } from '@/components/CampaignLiveBanner';
 
@@ -51,6 +52,8 @@ interface CampaignDetail {
     content: string;
     url: string;
     nsfw: boolean;
+    ctaText: string;
+    ctaMode: string;
     mode: string;
     createdAt: string;
     account: { username: string } | null;
@@ -197,6 +200,13 @@ export default function CampaignDetailPage() {
             {campaign.nsfw ? <Badge variant="destructive" className="text-[10px]">Oui</Badge> : 'Non'}
           </div>
           {campaign.content && <div><span className="text-muted-foreground font-medium">Contenu :</span> {campaign.content}</div>}
+          <div>
+            <span className="text-muted-foreground font-medium">CTA :</span>{' '}
+            {CTA_MODES.find(m => m.value === campaign.ctaMode)?.label ?? campaign.ctaMode}
+            {campaign.ctaMode !== 'none' && (campaign.ctaText
+              ? <> — <span className="whitespace-pre-wrap">{campaign.ctaText}</span></>
+              : <span className="text-muted-foreground"> — CTA du compte</span>)}
+          </div>
           {campaign.url && <div><span className="text-muted-foreground font-medium">URL :</span> <a href={campaign.url} target="_blank" rel="noopener" className="text-primary underline">{campaign.url}</a></div>}
           <div>
             <span className="text-muted-foreground font-medium">Subreddits :</span>{' '}

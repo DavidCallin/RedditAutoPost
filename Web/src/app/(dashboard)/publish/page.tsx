@@ -6,17 +6,23 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { Send, Loader2, ExternalLink, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { type CtaMode } from '@/lib/cta';
+import { CtaField } from '@/components/CtaField';
 
 type Account = {
   id: string;
   username: string;
   status: string;
+  ctaText: string;
+  telegramUrl: string;
+  telegramUsername: string;
 };
 
 type PublishResult = {
   success: boolean;
   publishedUrl: string;
   error: string;
+  cta?: { placement: 'body' | 'comment' | 'none'; raison: string; risque: boolean; ok: boolean; error: string } | null;
 };
 
 export default function PublishPage() {
@@ -28,6 +34,9 @@ export default function PublishPage() {
   const [url, setUrl] = useState('');
   const [type, setType] = useState<'text' | 'link'>('text');
   const [nsfw, setNsfw] = useState(false);
+  const [ctaText, setCtaText] = useState('');
+  const [ctaMode, setCtaMode] = useState<CtaMode>('auto');
+  const [ctaPerso, setCtaPerso] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<PublishResult | null>(null);
 
@@ -51,7 +60,7 @@ export default function PublishPage() {
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId, subreddit, title, content, url, type, nsfw }),
+        body: JSON.stringify({ accountId, subreddit, title, content, url, type, nsfw, ctaText: ctaPerso ? ctaText : '', ctaMode }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -102,6 +111,14 @@ export default function PublishPage() {
                 )}
                 {!result.success && result.error && (
                   <p className="text-sm text-destructive">{result.error}</p>
+                )}
+                {result.success && result.cta && result.cta.placement !== 'none' && (
+                  <p className={`text-sm ${result.cta.ok && !result.cta.risque ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'}`}>
+                    {result.cta.ok
+                      ? `CTA ${result.cta.placement === 'body' ? 'placé dans le corps du post' : 'posté en commentaire'} — ${result.cta.raison}.`
+                      : `CTA non posté : ${result.cta.error}`}
+                    {result.cta.risque && ' ⚠ Les règles du subreddit semblent interdire la promo à cet endroit aussi.'}
+                  </p>
                 )}
               </div>
             </div>
@@ -214,6 +231,21 @@ export default function PublishPage() {
                 />
               </div>
             )}
+
+            <CtaField
+              compte={accounts.find((a) => a.id === accountId)}
+              cible="post"
+              mode={ctaMode}
+              onMode={setCtaMode}
+              perso={ctaPerso}
+              onPerso={setCtaPerso}
+              texte={ctaText}
+              onTexte={setCtaText}
+            />
+            <p className="-mt-2 text-xs text-muted-foreground">
+              Automatique : dans le corps du post, ou en premier commentaire si les règles du subreddit interdisent la promo / les comptes
+              ou n&apos;acceptent pas de texte.
+            </p>
 
             <div className="space-y-1 rounded-lg border p-3">
               <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">

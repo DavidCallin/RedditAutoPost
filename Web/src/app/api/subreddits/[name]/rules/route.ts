@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
 import { findBrowserByUsername } from '@/lib/automation/browser-registry';
+import { compteTracking } from '@/lib/automation/tracking-account';
 
 export async function GET(_req: Request, { params }: { params: Promise<{ name: string }> }) {
   const session = await auth();
@@ -11,11 +12,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ name: s
   const { name } = await params;
   const subredditName = name.replace(/^r\//, '').trim();
 
-  const account = await prisma.redditAccount.findFirst({
-    where: { userId: session.user.id, status: 'connected' },
-  });
-
-  if (!account) return NextResponse.json({ error: 'Aucun compte Reddit connecté' }, { status: 400 });
+  // Même compte que le tracking (choisi sur la page Tracking)
+  const compte = await compteTracking(session.user.id);
+  if (!compte.ok) return NextResponse.json({ error: compte.error }, { status: compte.status });
+  const account = compte.account;
 
   let browser = null;
   let shouldClose = false;
