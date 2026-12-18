@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db';
 import { formatDuration } from '@/lib/duration';
 import { posterCommentaire } from './commenter';
 import { deciderPlacementCta, resoudreCta, retirerEmojis, ajouterCtaAuCorps, type CtaPlacement, type SubPourCta } from '@/lib/cta';
+import { attendreIntervention, type ControleAttente, type Journal } from './manual-wait';
 import path from 'path';
 import fs from 'fs';
 
@@ -12,13 +13,11 @@ const SCREENSHOTS_DIR = path.join(process.cwd(), 'public', 'screenshots');
 
 type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed';
 
-interface CampaignState {
-  cancel: boolean;
+/** cancel / attente (CAPTCHA, image à ajouter à la main) / continuer : voir manual-wait.ts */
+interface CampaignState extends ControleAttente {
   /** Pause entre deux publications : heure de la prochaine (timestamp ms) */
   nextAt?: number;
   nextSubreddit?: string;
-  /** Attente de validation manuelle d'un CAPTCHA */
-  captcha?: { subreddit: string; since: number; deadline: number };
 }
 
 const activeCampaigns = new Map<string, CampaignState>();
@@ -32,6 +31,14 @@ export function cancelCampaign(campaignId: string): void {
   if (state) state.cancel = true;
 }
 
+/** Bouton « Continuer » du bandeau : l'action manuelle demandée a été faite. */
+export function continuerCampagne(campaignId: string): boolean {
+  const state = activeCampaigns.get(campaignId);
+  if (!state?.attente) return false;
+  state.continuer = true;
+  return true;
+}
+
 export async function getCampaignProgress(campaignId: string) {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
@@ -40,7 +47,8 @@ export async function getCampaignProgress(campaignId: string) {
   const total = await prisma.publication.count({ where: { campaignId } });
   const succeeded = await prisma.publication.count({ where: { campaignId, status: 'published' } });
   const failed = await prisma.publication.count({ where: { campaignId, status: 'failed' } });
-  const completed = succeeded + failed;
+  const skipped = await prisma.publication.count({ where: { campaignId, status: 'skipped' } });
+  const completed = succeeded + failed + skipped;
   const running = isCampaignRunning(campaignId);
 
   const currentLog = await prisma.executionLog.findFirst({
@@ -57,7 +65,7 @@ export async function getCampaignProgress(campaignId: string) {
   return {
     status: campaign?.status || 'unknown', name: campaign?.name, total, completed, succeeded, failed, current, running,
     waiting,
-    captcha: state?.captcha ?? null,
+    attente: state?.attente ?? null,
   };
 }
 
@@ -94,55 +102,41 @@ async function detecterAntiBot(page: Page): Promise<boolean> {
   return ANTI_BOT_TEXTES.some(t => texte.includes(t));
 }
 
-interface ValidationManuelleCtx {
-  campaignId: string;
-  userId: string;
-  publicationId: string;
+export interface ContexteIntervention {
+  ctrl: ControleAttente;
   subreddit: string;
-  state: CampaignState;
   headless: boolean;
   timeoutMs: number;
+  log: Journal;
 }
 
 /**
- * Met la campagne en pause jusqu'à ce que l'utilisateur valide le CAPTCHA dans Chrome.
- * Retourne true si le message anti-bot a disparu avant le délai, false sinon (délai, annulation, Chrome invisible).
+ * Rappels de pause manuelle pour postToSubreddit : CAPTCHA à valider, image à ajouter.
+ * Chrome reste ouvert (écran distant) ; reprise automatique dès que l'action est détectée,
+ * ou au clic sur « Continuer » dans l'application.
  */
-async function attendreValidationManuelle(page: Page, ctx: ValidationManuelleCtx): Promise<boolean> {
-  const log = (level: string, event: string, message: string) => prisma.executionLog.create({
-    data: { campaignId: ctx.campaignId, userId: ctx.userId, publicationId: ctx.publicationId, level, event, message },
-  });
-
-  if (ctx.headless) {
-    await log('error', 'captcha:headless', `CAPTCHA sur r/${ctx.subreddit}, mais Chrome tourne en mode invisible : impossible de le valider à la main. Mettez « Mode headless » à false dans les paramètres.`);
-    return false;
-  }
-
-  const deadline = Date.now() + ctx.timeoutMs;
-  ctx.state.captcha = { subreddit: ctx.subreddit, since: Date.now(), deadline };
-  await log('warning', 'captcha:waiting', `Action requise : Reddit demande de confirmer que vous n'êtes pas un robot (r/${ctx.subreddit}). Validez-le dans la fenêtre Chrome. La campagne attend jusqu'à ${new Date(deadline).toLocaleTimeString('fr-FR')}.`);
-  try { await page.bringToFront(); } catch {}
-
-  // Résolu quand le message a disparu sur deux vérifications de suite
-  let absences = 0;
-  while (absences < 2 && !ctx.state.cancel && Date.now() < deadline) {
-    await new Promise(r => setTimeout(r, 3000));
-    try {
-      absences = (await detecterAntiBot(page)) ? 0 : absences + 1;
-    } catch {
-      // page en cours de navigation : on revérifie au tour suivant
-    }
-  }
-  ctx.state.captcha = undefined;
-
-  if (absences >= 2) {
-    await log('info', 'captcha:resolved', `CAPTCHA validé sur r/${ctx.subreddit} : reprise de la publication.`);
-    return true;
-  }
-  await log('error', 'captcha:timeout', ctx.state.cancel
-    ? `Campagne annulée pendant l'attente du CAPTCHA (r/${ctx.subreddit}).`
-    : `CAPTCHA non validé à temps sur r/${ctx.subreddit} : publication abandonnée.`);
-  return false;
+export function rappelsIntervention(page: Page, ctx: ContexteIntervention): Pick<PostOptions, 'onAntiBot' | 'onImageManquante'> {
+  const base = { subreddit: ctx.subreddit, headless: ctx.headless, timeoutMs: ctx.timeoutMs, log: ctx.log };
+  return {
+    onAntiBot: async () => {
+      const issue = await attendreIntervention(page, ctx.ctrl, {
+        ...base,
+        motif: 'captcha',
+        message: `Reddit demande de confirmer que vous n'êtes pas un robot (r/${ctx.subreddit}). Validez le CAPTCHA dans la fenêtre Chrome.`,
+        resolu: async () => !(await detecterAntiBot(page)),
+      });
+      return issue === 'auto' || issue === 'confirme';
+    },
+    onImageManquante: async (raison, imagePresente) => {
+      const issue = await attendreIntervention(page, ctx.ctrl, {
+        ...base,
+        motif: 'image',
+        message: `${raison} Ajoutez l'image à la main dans la fenêtre Chrome (onglet « Images »), puis cliquez « Continuer » dans l'application. Ne cliquez pas sur « Publier » : l'outil s'en charge.`,
+        resolu: imagePresente,
+      });
+      return issue === 'auto' || issue === 'confirme';
+    },
+  };
 }
 
 const SEL_TITRE = 'pierce/textarea[name="title"]';
@@ -631,6 +625,298 @@ export interface PostOptions {
    * Sans ce rappel, la publication échoue immédiatement.
    */
   onAntiBot?: () => Promise<boolean>;
+  /**
+   * Appelé quand l'image n'a pas pu être jointe automatiquement : doit attendre que
+   * l'utilisateur l'ajoute à la main dans Chrome et retourner true si c'est fait.
+   * Sans ce rappel (ou s'il retourne false), la publication est annulée : jamais de post sans l'image.
+   */
+  onImageManquante?: (raison: string, imagePresente: () => Promise<boolean>) => Promise<boolean>;
+  /**
+   * Mode manuel : le formulaire est rempli, puis l'outil attend que l'utilisateur clique
+   * lui-même sur « Publier » dans Chrome (ce qui ne peut pas être rempli lui est signalé).
+   */
+  manuel?: PublicationManuelle;
+}
+
+export interface PublicationManuelle {
+  ctrl: ControleAttente;
+  timeoutMs: number;
+  log: Journal;
+}
+
+type ResultatAttenteClic = { etat: 'publie'; url: string } | { etat: 'passe' | 'annule' | 'delai' | 'quitte' };
+
+/**
+ * Mode manuel : attend le clic de l'utilisateur sur « Publier » (détecté par la page du post,
+ * ou en retrouvant le post dans ses publications si le formulaire a été quitté).
+ * « Passer » dans l'application (ctrl.continuer) abandonne ce subreddit.
+ */
+async function attendreClicPublier(page: Page, subredditName: string, aFaire: string[], m: PublicationManuelle, depuis: number): Promise<ResultatAttenteClic> {
+  const deadline = Date.now() + m.timeoutMs;
+  const message = `Formulaire rempli sur r/${subredditName} : vérifiez-le et cliquez « Publier » dans Chrome.`
+    + (aFaire.length ? ` À faire avant : ${aFaire.join(' ; ')}.` : '');
+  m.ctrl.continuer = false;
+  m.ctrl.attente = { motif: 'publication', subreddit: subredditName, since: Date.now(), deadline, message };
+  await m.log('warning', 'manual:waiting', `${message} Attente jusqu'à ${new Date(deadline).toLocaleTimeString('fr-FR')}.`);
+  try { await page.bringToFront(); } catch {}
+
+  try {
+    while (Date.now() < deadline) {
+      if (m.ctrl.cancel) return { etat: 'annule' };
+      if (m.ctrl.continuer) return { etat: 'passe' };
+      await new Promise(r => setTimeout(r, 2000));
+      let adresse = '';
+      try { adresse = page.url(); } catch { continue; }
+      const direct = urlPostDepuis(adresse, subredditName);
+      if (direct) return { etat: 'publie', url: direct };
+      let chemin = '';
+      try { chemin = new URL(adresse).pathname.toLowerCase(); } catch {}
+      if (chemin && !chemin.includes('/submit')) {
+        const retrouve = await retrouverPostPublie(page, subredditName, depuis);
+        return retrouve ? { etat: 'publie', url: retrouve } : { etat: 'quitte' };
+      }
+    }
+    return { etat: 'delai' };
+  } finally {
+    m.ctrl.attente = undefined;
+    m.ctrl.continuer = false;
+  }
+}
+
+async function boutonDesactive(bouton: NonNullable<Awaited<ReturnType<typeof trouverBoutonPublier>>>): Promise<boolean> {
+  return bouton.evaluate(b => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true');
+}
+
+// ── Image ─────────────────────────────────────────────────────────────────
+
+const TEXTES_ONGLET_IMAGES = [
+  'images & video', 'images & vidéo', 'images & videos', 'images & vidéos',
+  'images et vidéos', 'images et vidéo', 'image & video', 'image et vidéo',
+  'images', 'image', 'media', 'médias',
+];
+
+/**
+ * Active l'onglet « Images et vidéos » du formulaire de soumission (normalement déjà
+ * actif avec ?type=IMAGE). 'absent' : aucun onglet de ce type (subreddit texte seul ?).
+ */
+async function activerOngletImages(page: Page): Promise<'deja' | 'clic' | 'absent'> {
+  return page.evaluate((cibles) => {
+    const all: HTMLElement[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        if (el instanceof HTMLElement) all.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    // (pas de fonctions nommées dans evaluate : le code est sérialisé tel quel dans la page)
+    const etats = all.map(el => ({
+      el,
+      visible: el.offsetWidth > 0 && el.offsetHeight > 0,
+      actif: el.getAttribute('aria-selected') === 'true'
+        || el.getAttribute('aria-current') === 'page' || el.getAttribute('aria-current') === 'true'
+        || el.hasAttribute('selected') || el.hasAttribute('active'),
+    }));
+
+    // 1. Onglet repéré par sa valeur (data-select-value="IMAGE"…)
+    for (const { el, visible, actif } of etats) {
+      const v = (el.getAttribute('data-select-value') || el.getAttribute('data-value') || el.getAttribute('value') || '').toUpperCase();
+      if ((v === 'IMAGE' || v === 'MEDIA') && el.tagName !== 'INPUT' && visible) {
+        if (actif) return 'deja';
+        el.click();
+        return 'clic';
+      }
+    }
+    // 2. Onglet repéré par son texte (role=tab d'abord, puis boutons / liens)
+    for (const passe of [0, 1]) {
+      for (const { el, visible, actif } of etats) {
+        const role = el.getAttribute('role');
+        const estOnglet = passe === 0 ? role === 'tab' : (el.tagName === 'BUTTON' || el.tagName === 'A' || role === 'button');
+        if (!estOnglet || !visible) continue;
+        const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (!cibles.includes(t)) continue;
+        // Bouton « Image » de la barre d'outils de l'éditeur de texte : pas un onglet
+        if (passe === 1 && (t === 'image' || t === 'images')) continue;
+        if (actif) return 'deja';
+        el.click();
+        return 'clic';
+      }
+    }
+    return 'absent';
+  }, TEXTES_ONGLET_IMAGES);
+}
+
+/**
+ * Repère les champs fichier susceptibles de recevoir l'image (ceux de l'éditeur de texte
+ * exclus : une image y deviendrait un post texte), les marque data-rpa-upload="0..n" du plus
+ * probable au moins probable et retourne leur nombre.
+ */
+async function marquerChampsImage(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const inputs: HTMLInputElement[] = [];
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        if (el instanceof HTMLInputElement && el.type === 'file') inputs.push(el);
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+      }
+    }
+    const notes: Array<{ el: HTMLInputElement; note: number }> = [];
+    for (const el of inputs) {
+      el.removeAttribute('data-rpa-upload');
+      const accept = (el.getAttribute('accept') || '').toLowerCase();
+      if (accept && !accept.includes('image') && !accept.includes('*')) continue;
+      let note = accept.includes('image') ? 2 : 0;
+      let dansEditeur = false;
+      // Remonte les ancêtres, à travers les shadow roots
+      let n: Node | null = el;
+      while (n) {
+        if (n instanceof HTMLElement) {
+          const nom = `${n.tagName} ${n.id} ${typeof n.className === 'string' ? n.className : ''}`.toLowerCase();
+          if (n.isContentEditable || /rte|rich-?text|editor|comment-composer/.test(nom)) dansEditeur = true;
+          if (/media|upload|dropzone|gallery|image/.test(nom)) note += 3;
+        }
+        n = n.parentNode || (n instanceof ShadowRoot ? n.host : null);
+      }
+      if (dansEditeur) continue;
+      if (el.multiple) note += 1;
+      notes.push({ el, note });
+    }
+    notes.sort((a, b) => b.note - a.note);
+    notes.forEach((x, i) => x.el.setAttribute('data-rpa-upload', String(i)));
+    return notes.length;
+  });
+}
+
+/** Nombre d'aperçus d'image / vidéo envoyés présents dans le formulaire */
+async function compterApercus(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    let n = 0;
+    const stack: Array<Document | ShadowRoot> = [document];
+    while (stack.length) {
+      const root = stack.pop()!;
+      for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) stack.push(el.shadowRoot);
+        if (!(el instanceof HTMLImageElement || el instanceof HTMLVideoElement)) continue;
+        const src = (el.currentSrc || el.getAttribute('src') || '').toLowerCase();
+        if (!src || /avatar|snoo|icon|emoji/.test(src)) continue;
+        const envoye = src.startsWith('blob:') || src.startsWith('data:image') || src.includes('reddit-uploaded-media')
+          || src.includes('i.redd.it') || src.includes('preview.redd.it');
+        if (envoye && (el as HTMLElement).offsetWidth > 30) n++;
+      }
+    }
+    return n;
+  });
+}
+
+async function attendreApercu(page: Page, avant: number, timeoutMs: number): Promise<boolean> {
+  const fin = Date.now() + timeoutMs;
+  while (Date.now() < fin) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      if ((await compterApercus(page)) > avant) return true;
+    } catch {}
+  }
+  return false;
+}
+
+/**
+ * Joint l'image au formulaire et vérifie qu'elle y apparaît. Si c'est impossible,
+ * attend que l'utilisateur l'ajoute à la main (onImageManquante), sinon lève une erreur :
+ * on ne publie jamais un post image sans son image.
+ * Retourne 'auto', 'manuel' (ajoutée pendant une pause) ou, en mode manuel, la consigne à afficher.
+ */
+async function joindreImage(page: Page, subredditName: string, imagePath: string, options: PostOptions): Promise<'auto' | 'manuel' | string> {
+  if (!fs.existsSync(imagePath)) throw new Error(`Image introuvable sur le serveur (${path.basename(imagePath)}) : renvoyez-la.`);
+
+  const onglet = await activerOngletImages(page);
+  if (onglet === 'clic') await delay(1500, 2500);
+
+  const avant = await compterApercus(page);
+  let ok = false;
+  const nbChamps = await marquerChampsImage(page);
+  for (let i = 0; i < Math.min(nbChamps, 3) && !ok; i++) {
+    const champ = await page.$(`pierce/input[data-rpa-upload="${i}"]`);
+    if (!champ) continue;
+    try {
+      await (champ as any).uploadFile(imagePath);
+    } catch {
+      continue;
+    }
+    ok = await attendreApercu(page, avant, 20000);
+  }
+
+  if (!ok && nbChamps === 0) {
+    // Champ fichier créé seulement au clic sur « Ajouter une image »
+    const [chooser] = await Promise.all([
+      page.waitForFileChooser({ timeout: 10000 }),
+      cliquerBoutonTexte(page, ['ajouter une image', 'add image', 'ajouter des images', 'add images', 'upload', 'importer', 'téléverser']),
+    ]).catch(() => [null] as const);
+    if (chooser) {
+      await chooser.accept([imagePath]);
+      ok = await attendreApercu(page, avant, 20000);
+    }
+  }
+  if (ok) return 'auto';
+
+  const raison = onglet === 'absent' && nbChamps === 0
+    ? `Onglet « Images » introuvable sur le formulaire de r/${subredditName} (le subreddit n'accepte peut-être pas les images).`
+    : nbChamps === 0
+      ? `Champ d'envoi d'image introuvable sur le formulaire de r/${subredditName}.`
+      : `L'image n'apparaît pas dans le formulaire de r/${subredditName} après l'envoi.`;
+  // Mode manuel : l'utilisateur publie lui-même, il ajoutera l'image avant de cliquer Publier
+  if (options.manuel) return `ajoutez l'image (${raison.replace(/\.$/, '')})`;
+  if (!options.onImageManquante) throw new Error(`${raison} Publication annulée pour ne pas publier sans l'image.`);
+  const fait = await options.onImageManquante(raison, async () => (await compterApercus(page)) > avant);
+  if (!fait) throw new Error(`${raison} Image non ajoutée : publication annulée pour ne pas publier sans l'image.`);
+  await delay(1000, 2000);
+  return 'manuel';
+}
+
+// ── Après le clic sur Publier ─────────────────────────────────────────────
+
+/** URL du post d'après la page atteinte (…/comments/… ou ?created=t3_…), sinon null */
+function urlPostDepuis(adresse: string, subredditName: string): string | null {
+  try {
+    const u = new URL(adresse);
+    if (u.pathname.includes('/comments/')) return `${u.origin}${u.pathname}`;
+    const id = (u.searchParams.get('created') || '').replace(/^t3_/, '');
+    if (/^[a-z0-9]+$/i.test(id)) return `https://www.reddit.com/r/${subredditName}/comments/${id}/`;
+  } catch {}
+  return null;
+}
+
+/**
+ * Cherche le post dans les dernières publications du compte : le post a pu partir même si
+ * la page n'a pas affiché le résultat attendu (redirection inattendue, page lente…).
+ */
+async function retrouverPostPublie(page: Page, subredditName: string, depuis: number): Promise<string | null> {
+  for (let essai = 0; essai < 3; essai++) {
+    if (essai > 0) await new Promise(r => setTimeout(r, 4000));
+    try {
+      const url = await page.evaluate(async (sub: string, apres: number) => {
+        const opts: RequestInit = { credentials: 'include', headers: { Accept: 'application/json' } };
+        const me = await fetch('https://www.reddit.com/api/me.json', opts).then(r => r.json()).catch(() => null);
+        const nom = me?.data?.name || me?.name;
+        if (!nom) return null;
+        const liste = await fetch(`https://www.reddit.com/user/${encodeURIComponent(nom)}/submitted.json?limit=10&sort=new&raw_json=1`, opts)
+          .then(r => r.json()).catch(() => null);
+        for (const c of liste?.data?.children || []) {
+          const d = c?.data;
+          if (!d || String(d.subreddit).toLowerCase() !== sub.toLowerCase()) continue;
+          if (d.created_utc * 1000 < apres - 120000) continue;
+          return `https://www.reddit.com${d.permalink}`;
+        }
+        return null;
+      }, subredditName, depuis);
+      if (url) return url;
+    } catch {
+      // page en cours de navigation : nouvel essai
+    }
+  }
+  return null;
 }
 
 export async function postToSubreddit(
@@ -642,9 +928,14 @@ export async function postToSubreddit(
   type: string,
   imagePath?: string,
   options: PostOptions = {}
-): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string; bodyTyped: boolean }> {
+): Promise<{ success: boolean; publishedUrl: string; error: string; screenshotPath: string; bodyTyped: boolean; skipped?: boolean }> {
   // Le corps (et donc un éventuel CTA qu'il contient) a-t-il réellement été saisi ?
   let bodyTyped = false;
+  // Moment du clic sur Publier (0 = pas encore cliqué) : au-delà, le post a pu partir.
+  // Aussi fixé avant une intervention manuelle : l'utilisateur a pu cliquer Publier lui-même.
+  let debutEnvoi = 0;
+  // Mode manuel : ce que l'outil n'a pas pu remplir, à faire par l'utilisateur
+  const aFaire: string[] = [];
   try {
     const isImage = type === 'image' && imagePath;
     const submitType = isImage ? 'IMAGE' : (type === 'link' && url ? 'LINK' : 'TEXT');
@@ -669,19 +960,20 @@ export async function postToSubreddit(
     await delay(500, 1000);
 
     if (isImage && imagePath) {
-      // Nouveau formulaire Reddit : le champ fichier peut n'exister qu'après « Ajouter une image »
-      const fileInput = await page.$('pierce/input[type="file"]');
-      if (fileInput) {
-        await (fileInput as any).uploadFile(imagePath);
-      } else {
-        const [chooser] = await Promise.all([
-          page.waitForFileChooser({ timeout: 10000 }),
-          cliquerBoutonTexte(page, ['ajouter une image', 'add image', 'ajouter des images', 'add images', 'images & video', 'images et vidéos', 'upload']),
-        ]).catch(() => [null] as const);
-        if (!chooser) throw new Error('Champ upload image introuvable sur la page de soumission Reddit');
-        await chooser.accept([imagePath]);
+      // Onglet Images activé, image envoyée et visible dans le formulaire (sinon pause manuelle)
+      const debutImage = Date.now();
+      const image = await joindreImage(page, subredditName, imagePath, options);
+      if (image !== 'auto' && image !== 'manuel') aFaire.push(image);
+      if (image === 'manuel') {
+        debutEnvoi = debutImage;
+        // Publié à la main pendant la pause ? Ne rien retaper sur la page du post.
+        if (!page.url().includes('/submit')) {
+          const retrouve = await retrouverPostPublie(page, subredditName, debutImage);
+          if (retrouve) return { success: true, publishedUrl: retrouve, error: '', screenshotPath: '', bodyTyped: false };
+          throw new Error('Le formulaire de publication a été quitté pendant l\'ajout manuel de l\'image');
+        }
       }
-      await delay(4000, 6000);
+      await delay(1000, 2000);
       // Texte sous l'image (CTA) si le subreddit le permet
       bodyTyped = await saisirCorpsSiPresent(page, content);
     } else if (submitType === 'LINK' && url) {
@@ -703,10 +995,35 @@ export async function postToSubreddit(
 
     if (options.nsfw) {
       const nsfwOk = await marquerNsfw(page);
-      if (!nsfwOk && !options.subIsNsfw) {
+      if (!nsfwOk && !options.subIsNsfw && options.manuel) {
+        aFaire.push('activez le tag NSFW (18+)');
+      } else if (!nsfwOk && !options.subIsNsfw) {
         throw new Error('Impossible d\'activer le tag NSFW dans le formulaire Reddit : publication annulée pour ne pas publier sans le tag 18+');
       }
       await delay(500, 1000);
+    }
+
+    if (options.manuel) {
+      // Mode manuel : on aide pour le flair si le bouton est bloqué, puis on attend le clic
+      const boutonM = await trouverBoutonPublier(page, 5000);
+      if (boutonM && await boutonDesactive(boutonM).catch(() => false)) {
+        await trySelectFlair(page);
+        await new Promise(r => setTimeout(r, 2000));
+        if (await boutonDesactive(boutonM).catch(() => false)) {
+          aFaire.push('le bouton « Publier » est désactivé : choisissez un flair ou complétez le champ demandé');
+        }
+      }
+      debutEnvoi ||= Date.now();
+      const r = await attendreClicPublier(page, subredditName, aFaire, options.manuel, debutEnvoi);
+      if (r.etat === 'publie') return { success: true, publishedUrl: r.url, error: '', screenshotPath: '', bodyTyped };
+      if (r.etat === 'passe') {
+        return { success: false, publishedUrl: '', error: 'Passé sans publier (bouton « Passer » de l\'application)', screenshotPath: '', bodyTyped, skipped: true };
+      }
+      throw new Error(r.etat === 'annule'
+        ? 'Campagne annulée pendant l\'attente du clic sur « Publier »'
+        : r.etat === 'quitte'
+          ? 'Formulaire quitté sans publier'
+          : `Pas de clic sur « Publier » dans les ${formatDuration(options.manuel.timeoutMs)} : publication abandonnée`);
     }
 
     const bouton = await trouverBoutonPublier(page);
@@ -731,21 +1048,32 @@ export async function postToSubreddit(
 
     await new Promise(r => setTimeout(r, 1000));
     await bouton.evaluate(b => (b as HTMLElement).scrollIntoView({ block: 'center' }));
+    debutEnvoi ||= Date.now();
     await bouton.evaluate(b => (b as HTMLElement).click());
 
+    let publishedUrl = '';
     {
       let debutNav = Date.now();
       let navOk = false;
       let reclicApresCaptcha = false;
+      const subMin = `/r/${subredditName.toLowerCase()}`;
       while (Date.now() - debutNav < 30000) {
-        // Vérifier si on a navigué vers le post
-        const currentPath = await page.evaluate(() => location.pathname);
-        if (currentPath.includes('/comments/') || (!currentPath.includes('/submit') && currentPath.includes(`/r/${subredditName}`))) {
+        // Vérifier si on a quitté le formulaire (post, ou subreddit avec ?created=t3_…).
+        // Pendant la navigation la page peut ne pas répondre : on revérifie au tour suivant.
+        let adresse = '';
+        let pageText = '';
+        try {
+          adresse = page.url();
+          pageText = await page.evaluate(() => document.body?.innerText || '');
+        } catch {
+          await new Promise(r => setTimeout(r, 1000));
+          continue;
+        }
+        const chemin = (() => { try { return new URL(adresse).pathname.toLowerCase(); } catch { return ''; } })();
+        if (urlPostDepuis(adresse, subredditName) || (chemin.includes(subMin) && !chemin.includes('/submit'))) {
           navOk = true;
           break;
         }
-
-        const pageText = await page.evaluate(() => document.body.innerText || '');
 
         // Détection anti-bot / CAPTCHA après le clic : pause pour validation manuelle
         if (ANTI_BOT_TEXTES.some(t => pageText.includes(t))) {
@@ -758,7 +1086,7 @@ export async function postToSubreddit(
 
         if (reclicApresCaptcha && Date.now() - debutNav > 10000) {
           reclicApresCaptcha = false;
-          if ((await page.evaluate(() => location.pathname)).includes('/submit')) {
+          if (page.url().includes('/submit')) {
             const boutonBis = await trouverBoutonPublier(page, 3000);
             const actif = boutonBis && !(await boutonBis.evaluate(b => (b as HTMLButtonElement).disabled || b.getAttribute('aria-disabled') === 'true'));
             if (boutonBis && actif) await boutonBis.evaluate(b => (b as HTMLElement).click());
@@ -775,7 +1103,7 @@ export async function postToSubreddit(
                 return;
               }
             }
-          });
+          }).catch(() => {});
           await new Promise(r => setTimeout(r, 1500));
         }
 
@@ -783,27 +1111,29 @@ export async function postToSubreddit(
       }
 
       if (!navOk) {
-        const pageError = await page.evaluate(() => {
-          const el = document.querySelector('[class*="error"], [class*="Error"]');
-          return el?.textContent?.trim() || null;
-        });
-        const bodyText = await page.evaluate(() => document.body.innerText || '');
-        if (bodyText.includes('limite de taux') || bodyText.includes('rate limit')) {
-          throw new Error('Rate limit Reddit — trop de publications trop rapides, réessayez plus tard');
+        // La page n'a pas bougé comme prévu : le post est peut-être quand même parti
+        const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi);
+        if (retrouve) {
+          publishedUrl = retrouve;
+        } else {
+          const pageError = await page.evaluate(() => {
+            const el = document.querySelector('[class*="error"], [class*="Error"]');
+            return el?.textContent?.trim() || null;
+          }).catch(() => null);
+          const bodyText = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+          if (bodyText.includes('limite de taux') || bodyText.includes('rate limit')) {
+            throw new Error('Rate limit Reddit — trop de publications trop rapides, réessayez plus tard');
+          }
+          throw new Error(`${pageError || 'Page du post non atteinte après le clic (message d\'erreur, flair ou vérification affichés ?)'} — post introuvable dans les publications récentes du compte`);
         }
-        throw new Error(pageError || 'Page du post non atteinte après le clic (message d\'erreur, flair ou vérification affichés ?)');
       }
     }
 
-    await new Promise(r => setTimeout(r, 2000));
-
-    let publishedUrl = page.url();
-    if (!publishedUrl.includes('/comments/')) {
-      const postUrl = await page.evaluate(() => {
-        const link = document.querySelector('a[href*="/comments/"]') as HTMLAnchorElement | null;
-        return link?.href || null;
-      });
-      if (postUrl) publishedUrl = postUrl;
+    if (!publishedUrl) {
+      await new Promise(r => setTimeout(r, 2000));
+      publishedUrl = urlPostDepuis(page.url(), subredditName)
+        || await retrouverPostPublie(page, subredditName, debutEnvoi)
+        || page.url();
     }
 
     return {
@@ -814,6 +1144,11 @@ export async function postToSubreddit(
       bodyTyped,
     };
   } catch (err) {
+    // Erreur après le clic sur Publier : vérifier que le post n'est pas parti quand même
+    if (debutEnvoi) {
+      const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi).catch(() => null);
+      if (retrouve) return { success: true, publishedUrl: retrouve, error: '', screenshotPath: '', bodyTyped };
+    }
     let screenshotPath = '';
     try {
       fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
@@ -989,6 +1324,12 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
       campaignName: campaign.name,
     });
     const captchaTimeoutMs = await getSettingMs('automation.captchaTimeout', 10 * 60 * 1000);
+    // Mode manuel : le bot remplit, l'utilisateur clique « Publier » dans Chrome
+    const modeManuel = campaign.mode === 'manual';
+    const manuelTimeoutMs = await getSettingMs('automation.manualPublishTimeout', 5 * 60 * 1000) || 5 * 60 * 1000;
+    if (modeManuel && headless) {
+      throw new Error('Mode manuel : Chrome doit être visible pour que vous cliquiez « Publier » (Mode headless = false et écran distant sur le VPS). Passez la campagne en mode automatique sinon.');
+    }
     const page = await browser.newPage();
 
     await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
@@ -1001,8 +1342,10 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     let failedCount = 0;
     let skippedCount = 0;
 
-    // Subreddit « liens uniquement » sans URL ni image dans la campagne : rien à publier
-    const estIgnore = (s: { postType: string }) => s.postType === 'link' && !campaign.url && !campaign.imagePath;
+    // Subreddit « liens uniquement » sans URL ni image dans la campagne : rien à publier.
+    // Campagne photo sur un subreddit « texte uniquement » : le post partirait sans l'image.
+    const estIgnore = (s: { postType: string }) =>
+      (s.postType === 'link' && !campaign.url && !campaign.imagePath) || (s.postType === 'self' && !!campaign.imagePath);
 
     for (const [index, cs] of campaign.subreddits.entries()) {
       if (state.cancel) break;
@@ -1016,7 +1359,9 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
             userId,
             level: 'warning',
             event: 'publication:skipped',
-            message: `r/${sub.name} ignoré — subreddit liens/images uniquement mais ni URL ni image dans la campagne`,
+            message: sub.postType === 'self'
+              ? `r/${sub.name} ignoré — subreddit texte uniquement : la campagne a une image, le post partirait sans elle`
+              : `r/${sub.name} ignoré — subreddit liens/images uniquement mais ni URL ni image dans la campagne`,
           },
         });
         skippedCount++;
@@ -1044,10 +1389,13 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           publicationId: publication.id,
           level: 'info',
           event: 'publication:start',
-          message: `Publication sur r/${sub.name}... (type: ${postType}${campaign.nsfw ? ', NSFW' : ''}, titre adapté: "${adaptedTitle}")`,
+          message: `${modeManuel ? 'Préparation' : 'Publication'} sur r/${sub.name}... (type: ${postType}${campaign.nsfw ? ', NSFW' : ''}, titre adapté: "${adaptedTitle}")`,
         },
       });
 
+      const journal: Journal = (level, event, message) => prisma.executionLog.create({
+        data: { campaignId, userId, publicationId: publication.id, level, event, message },
+      });
       const { result, cta } = await publierAvecCta(page, {
         subreddit: sub,
         title: adaptedTitle,
@@ -1060,17 +1408,17 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         options: {
           nsfw: campaign.nsfw,
           subIsNsfw: sub.isNsfw,
-          onAntiBot: () => attendreValidationManuelle(page, {
-            campaignId, userId, publicationId: publication.id, subreddit: sub.name,
-            state, headless, timeoutMs: captchaTimeoutMs,
+          ...rappelsIntervention(page, {
+            ctrl: state, subreddit: sub.name, headless, timeoutMs: captchaTimeoutMs, log: journal,
           }),
+          manuel: modeManuel ? { ctrl: state, timeoutMs: manuelTimeoutMs, log: journal } : undefined,
         },
       });
 
       await prisma.publication.update({
         where: { id: publication.id },
         data: {
-          status: result.success ? 'published' : 'failed',
+          status: result.success ? 'published' : result.skipped ? 'skipped' : 'failed',
           publishedUrl: result.publishedUrl,
           error: result.error,
           screenshotPath: result.screenshotPath,
@@ -1083,11 +1431,13 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           campaignId,
           userId,
           publicationId: publication.id,
-          level: result.success ? 'info' : 'error',
-          event: result.success ? 'publication:success' : 'publication:failed',
+          level: result.success ? 'info' : result.skipped ? 'warning' : 'error',
+          event: result.success ? 'publication:success' : result.skipped ? 'publication:skipped' : 'publication:failed',
           message: result.success
             ? `Publié sur r/${sub.name}`
-            : `Échec sur r/${sub.name}: ${result.error}`,
+            : result.skipped
+              ? `r/${sub.name} passé sans publier`
+              : `Échec sur r/${sub.name}: ${result.error}`,
           metadata: result.screenshotPath ? JSON.stringify({ screenshot: result.screenshotPath }) : '{}',
         },
       });
@@ -1117,6 +1467,8 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
             });
           }
         } catch {}
+      } else if (result.skipped) {
+        skippedCount++;
       } else {
         failedCount++;
       }

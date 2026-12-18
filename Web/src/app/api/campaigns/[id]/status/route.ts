@@ -15,7 +15,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!campaign) return NextResponse.json({ error: 'Campagne introuvable' }, { status: 404 });
 
   const progress = await getCampaignProgress(id);
-  const vncUrl = progress.captcha
+  const vncUrl = progress.attente
     ? (await prisma.setting.findUnique({ where: { key: 'app.vncUrl' } }))?.value || null
     : null;
   return NextResponse.json({ ...progress, vncUrl });

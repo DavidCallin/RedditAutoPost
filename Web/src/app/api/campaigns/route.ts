@@ -1,3 +1,4 @@
+import { imageAutorisee } from '@/lib/media';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
@@ -29,6 +30,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Sélectionnez au moins un subreddit' }, { status: 400 });
   }
 
+  // Image : envoyée par l'application ou prise dans la bibliothèque du serveur, rien d'autre
+  if (imagePath && !(await imageAutorisee(String(imagePath)))) {
+    return NextResponse.json({ error: 'Image introuvable sur le serveur : choisissez-la à nouveau' }, { status: 400 });
+  }
+
   const campaign = await prisma.campaign.create({
     data: {
       name: name.trim(),
@@ -40,7 +46,7 @@ export async function POST(req: Request) {
       nsfw: nsfw === true,
       ctaText: typeof ctaText === 'string' ? ctaText.slice(0, 10000) : '',
       ctaMode: ['auto', 'body', 'comment', 'none'].includes(ctaMode) ? ctaMode : 'auto',
-      mode: mode || 'manual',
+      mode: mode === 'automatic' ? 'automatic' : 'manual',
       accountId: accountId || null,
       userId: session.user.id,
     },

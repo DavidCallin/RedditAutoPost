@@ -142,7 +142,7 @@ export default function CampaignDetailPage() {
             <h2 className="text-2xl font-bold">{campaign.name}</h2>
             <p className="text-sm text-muted-foreground">
               {campaign.account?.username && `@${campaign.account.username} · `}
-              {campaign.mode === 'automatic' ? 'Automatique' : campaign.mode === 'quick' ? 'Publications rapides' : 'Manuel'} · {campaign.subreddits.length} subreddit{campaign.subreddits.length !== 1 ? 's' : ''}
+              {campaign.mode === 'automatic' ? 'Automatique' : campaign.mode === 'quick' ? 'Publications rapides' : 'Manuel (vous cliquez « Publier »)'} · {campaign.subreddits.length} subreddit{campaign.subreddits.length !== 1 ? 's' : ''}
             </p>
           </div>
         </div>
@@ -152,7 +152,11 @@ export default function CampaignDetailPage() {
       </div>
 
       {/* Pause CAPTCHA / compte à rebours */}
-      <CampaignLiveBanner progress={progress} campaignName={campaign.name} />
+      <CampaignLiveBanner
+        progress={progress}
+        campaignName={campaign.name}
+        onContinuer={async () => { await fetch(`/api/campaigns/${campaign.id}/continue`, { method: 'POST' }); }}
+      />
 
       {/* Résumé */}
       {report && (

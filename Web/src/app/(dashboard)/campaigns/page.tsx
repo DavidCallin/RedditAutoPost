@@ -196,7 +196,11 @@ export default function CampaignsPage() {
                         <span className="text-green-600">{progress.succeeded} OK</span>
                         {progress.failed > 0 && <span className="text-red-600">{progress.failed} erreur{progress.failed > 1 ? 's' : ''}</span>}
                       </div>
-                      <CampaignLiveBanner progress={progress} campaignName={c.name} />
+                      <CampaignLiveBanner
+                        progress={progress}
+                        campaignName={c.name}
+                        onContinuer={async () => { await fetch(`/api/campaigns/${c.id}/continue`, { method: 'POST' }); }}
+                      />
                       <div className="w-full bg-muted rounded-full h-1.5">
                         <div
                           className="bg-primary h-1.5 rounded-full transition-all"

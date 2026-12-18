@@ -3,9 +3,11 @@ import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
 import { registerBrowser } from '@/lib/automation/browser-registry';
-import { publierAvecCta, messageCta } from '@/lib/automation/campaign-runner';
+import { publierAvecCta, messageCta, rappelsIntervention } from '@/lib/automation/campaign-runner';
+import { ouvrirPublicationRapide, fermerPublicationRapide } from '@/lib/automation/manual-wait';
 import { fetchSubredditRules, updateSubredditRules } from '@/lib/automation/subreddit-rules';
 import { resoudreCta } from '@/lib/cta';
+import { imageAutorisee } from '@/lib/media';
 
 const QUICK_CAMPAIGN_NAME = 'Publications rapides';
 
@@ -31,7 +33,7 @@ export async function POST(req: Request) {
   if (!session?.user) return NextResponse.json({ error: 'Non authentifié' }, { status: 401 });
 
   const body = await req.json();
-  const { accountId, subreddit, title, content, url, type, nsfw, ctaText, ctaMode } = body as {
+  const { accountId, subreddit, title, content, url, type, nsfw, ctaText, ctaMode, imagePath, publishId } = body as {
     accountId: string;
     subreddit: string;
     title: string;
@@ -41,6 +43,10 @@ export async function POST(req: Request) {
     nsfw?: boolean;
     ctaText?: string;
     ctaMode?: string;
+    /** Chemin renvoyé par /api/campaigns/upload-image */
+    imagePath?: string;
+    /** Identifiant choisi par la page, pour suivre une pause manuelle (/api/publish/attente) */
+    publishId?: string;
   };
 
   if (!accountId || !subreddit || !title) {
@@ -55,12 +61,27 @@ export async function POST(req: Request) {
   const subredditName = subreddit.replace(/^r\//, '').trim();
   if (!subredditName) return NextResponse.json({ error: 'Nom de subreddit invalide' }, { status: 400 });
 
+  // Image : envoyée par l'application ou prise dans la bibliothèque du serveur, rien d'autre
+  let image = '';
+  if (type === 'image') {
+    image = imagePath || '';
+    if (!(await imageAutorisee(image))) {
+      return NextResponse.json({ error: 'Image manquante ou introuvable : choisissez une image avant de publier' }, { status: 400 });
+    }
+  }
+
+  const idSuivi = /^[a-z0-9-]{8,64}$/i.test(publishId || '') ? publishId! : `p-${Date.now()}`;
+  const suivi = ouvrirPublicationRapide(idSuivi, session.user.id);
+  const userId = session.user.id;
+
   let browser = null;
   try {
     const headlessSetting = await prisma.setting.findUnique({ where: { key: 'chrome.headless' } });
-    const headless = headlessSetting?.value === 'true';
-
-    browser = await launchBrowser(account.username, { headless });
+    browser = await launchBrowser(account.username, { headless: headlessSetting?.value === 'true' });
+    // launchBrowser peut repasser en headless s'il n'y a pas d'écran : on lit l'état réel
+    const headless = browser.process()?.spawnargs.some(a => a.startsWith('--headless')) ?? false;
+    const timeoutSetting = parseInt((await prisma.setting.findUnique({ where: { key: 'automation.captchaTimeout' } }))?.value || '', 10);
+    const timeoutMs = Number.isFinite(timeoutSetting) && timeoutSetting > 0 ? timeoutSetting : 10 * 60 * 1000;
     registerBrowser(browser, {
       username: account.username,
       purpose: 'campaign',
@@ -99,9 +120,18 @@ export async function POST(req: Request) {
       content: content || '',
       url: (url || '').trim(),
       type: type || 'text',
+      imagePath: image || undefined,
       cta,
       ctaMode: mode,
-      options: { nsfw: nsfw === true, subIsNsfw: dbSubreddit.isNsfw },
+      options: {
+        nsfw: nsfw === true,
+        subIsNsfw: dbSubreddit.isNsfw,
+        // Pause avec Chrome ouvert : CAPTCHA à valider ou image à ajouter à la main
+        ...rappelsIntervention(page, {
+          ctrl: suivi, subreddit: subredditName, headless, timeoutMs,
+          log: (level, event, message) => prisma.executionLog.create({ data: { userId, level, event, message } }),
+        }),
+      },
     });
 
     if (result.success && ctaResult) {
@@ -193,6 +223,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({ error: String(err) }, { status: 500 });
   } finally {
+    fermerPublicationRapide(idSuivi);
     await browser?.close();
   }
 }

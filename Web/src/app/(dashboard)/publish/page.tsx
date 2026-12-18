@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -8,6 +8,8 @@ import { Select } from '@/components/ui/select';
 import { Send, Loader2, ExternalLink, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { type CtaMode } from '@/lib/cta';
 import { CtaField } from '@/components/CtaField';
+import { ImagePicker } from '@/components/ImagePicker';
+import { CampaignLiveBanner, type LiveProgress } from '@/components/CampaignLiveBanner';
 
 type Account = {
   id: string;
@@ -18,6 +20,8 @@ type Account = {
   telegramUsername: string;
 };
 
+type SubSuivi = { name: string; subscribers: number; postType: string; isNsfw: boolean; isAccessible: boolean };
+
 type PublishResult = {
   success: boolean;
   publishedUrl: string;
@@ -27,12 +31,17 @@ type PublishResult = {
 
 export default function PublishPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [suivis, setSuivis] = useState<SubSuivi[]>([]);
   const [accountId, setAccountId] = useState('');
   const [subreddit, setSubreddit] = useState('');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
-  const [type, setType] = useState<'text' | 'link'>('text');
+  const [type, setType] = useState<'text' | 'link' | 'image'>('text');
+  const [imagePath, setImagePath] = useState('');
+  // Suivi de la publication en cours : pause manuelle (image à ajouter, CAPTCHA)
+  const [suivi, setSuivi] = useState<LiveProgress | null>(null);
+  const publishIdRef = useRef('');
   const [nsfw, setNsfw] = useState(false);
   const [ctaText, setCtaText] = useState('');
   const [ctaMode, setCtaMode] = useState<CtaMode>('auto');
@@ -47,12 +56,45 @@ export default function PublishPage() {
         setAccounts(data);
         if (data.length > 0) setAccountId(data[0].id);
       });
+    // Subreddits suivis (Tracking), proposés dans la liste
+    fetch('/api/tracking')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((watches: Array<{ subreddit: SubSuivi }>) => {
+        const subs = watches.map((w) => w.subreddit).filter((x) => x && x.isAccessible !== false);
+        subs.sort((a, b) => a.name.localeCompare(b.name));
+        setSuivis(subs);
+      })
+      .catch(() => {});
   }, []);
+
+  const subChoisi = suivis.find((x) => x.name.toLowerCase() === subreddit.trim().toLowerCase());
+
+  // Pendant la publication : l'outil attend-il une action manuelle dans Chrome ?
+  useEffect(() => {
+    if (!loading) { setSuivi(null); return; }
+    const t = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/publish/attente?id=${publishIdRef.current}`);
+        if (res.ok) setSuivi(await res.json());
+      } catch {}
+    }, 3000);
+    return () => clearInterval(t);
+  }, [loading]);
+
+  async function actionAttente(action: 'continuer' | 'annuler') {
+    await fetch('/api/publish/attente', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: publishIdRef.current, action }),
+    });
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!accountId || !subreddit || !title) return;
+    if (type === 'image' && !imagePath) return;
 
+    publishIdRef.current = `pub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     setLoading(true);
     setResult(null);
 
@@ -60,7 +102,12 @@ export default function PublishPage() {
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId, subreddit, title, content, url, type, nsfw, ctaText: ctaPerso ? ctaText : '', ctaMode }),
+        body: JSON.stringify({
+          accountId, subreddit, title, content, url, type, nsfw,
+          imagePath: type === 'image' ? imagePath : '',
+          publishId: publishIdRef.current,
+          ctaText: ctaPerso ? ctaText : '', ctaMode,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -85,6 +132,16 @@ export default function PublishPage() {
           Publication rapide sur un subreddit
         </p>
       </div>
+
+      {loading && suivi?.attente && (
+        <CampaignLiveBanner
+          progress={suivi}
+          campaignName={`Publication r/${subreddit}`}
+          quoi="La publication"
+          onContinuer={() => actionAttente('continuer')}
+          onAnnuler={() => actionAttente('annuler')}
+        />
+      )}
 
       {result && (
         <Card className={result.success ? 'border-green-500/50' : 'border-destructive/50'}>
@@ -161,16 +218,49 @@ export default function PublishPage() {
 
             <div className="space-y-2">
               <label className="text-sm font-medium">Communauté (subreddit) *</label>
+              {suivis.length > 0 && (
+                <select
+                  value={subChoisi ? subChoisi.name : ''}
+                  onChange={(e) => e.target.value && setSubreddit(e.target.value)}
+                  className="flex h-9 w-full rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <option value="">— Choisir parmi les subreddits suivis ({suivis.length}) —</option>
+                  {suivis.map((x) => (
+                    <option key={x.name} value={x.name}>
+                      r/{x.name} · {x.subscribers.toLocaleString('fr-FR')} abonnés
+                      {x.isNsfw ? ' · NSFW' : ''}
+                      {x.postType === 'self' ? ' · texte seul' : x.postType === 'link' ? ' · liens/images' : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
               <div className="flex items-center gap-2">
                 <span className="text-sm text-muted-foreground">r/</span>
                 <Input
                   value={subreddit}
                   onChange={(e) => setSubreddit(e.target.value.replace(/^r\//, ''))}
-                  placeholder="webdev"
+                  placeholder={suivis.length > 0 ? 'ou tapez un autre nom' : 'webdev'}
                   required
                   className="flex-1"
                 />
               </div>
+              {subChoisi?.postType === 'self' && type !== 'text' && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  r/{subChoisi.name} n&apos;accepte que les posts texte : {type === 'image' ? "l'image" : 'le lien'} ne pourra pas être publié.
+                </p>
+              )}
+              {subChoisi?.postType === 'link' && type === 'text' && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  r/{subChoisi.name} n&apos;accepte que les liens et images : choisissez le type Image ou Lien.
+                </p>
+              )}
+              {subChoisi && (subChoisi.isNsfw ? !nsfw : nsfw) && (
+                <p className="text-xs text-muted-foreground">
+                  {subChoisi.isNsfw
+                    ? `r/${subChoisi.name} est un subreddit NSFW : Reddit y marque les posts 18+ de toute façon.`
+                    : `r/${subChoisi.name} n'est pas NSFW : vérifiez que la photo y est autorisée avant de cocher NSFW.`}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -186,6 +276,14 @@ export default function PublishPage() {
                 </Button>
                 <Button
                   type="button"
+                  variant={type === 'image' ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setType('image')}
+                >
+                  Image
+                </Button>
+                <Button
+                  type="button"
                   variant={type === 'link' ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => setType('link')}
@@ -194,6 +292,17 @@ export default function PublishPage() {
                 </Button>
               </div>
             </div>
+
+            {type === 'image' && (
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Image *</label>
+                <ImagePicker value={imagePath} onChange={setImagePath} disabled={loading} />
+                <p className="text-xs text-muted-foreground">
+                  Si Reddit n&apos;accepte pas l&apos;image automatiquement, la publication se met en pause avec Chrome ouvert
+                  (écran distant) : ajoutez l&apos;image à la main puis cliquez « Continuer ». Le post ne part jamais sans l&apos;image.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <label className="text-sm font-medium">Titre *</label>
@@ -207,14 +316,14 @@ export default function PublishPage() {
               <p className="text-xs text-muted-foreground">{title.length}/300 caractères</p>
             </div>
 
-            {type === 'text' && (
+            {(type === 'text' || type === 'image') && (
               <div className="space-y-2">
-                <label className="text-sm font-medium">Contenu</label>
+                <label className="text-sm font-medium">{type === 'image' ? "Texte sous l'image" : 'Contenu'}</label>
                 <textarea
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring min-h-[150px]"
-                  placeholder="Contenu de votre post (optionnel pour les posts texte)"
+                  placeholder={type === 'image' ? "Texte affiché sous l'image (optionnel, si le subreddit l'accepte)" : 'Contenu de votre post (optionnel pour les posts texte)'}
                 />
               </div>
             )}
@@ -266,7 +375,7 @@ export default function PublishPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={loading || !accountId || !subreddit || !title}
+              disabled={loading || !accountId || !subreddit || !title || (type === 'image' && !imagePath)}
             >
               {loading ? (
                 <>

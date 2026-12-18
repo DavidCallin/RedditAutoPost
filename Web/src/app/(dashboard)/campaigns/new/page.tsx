@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
-  CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2, Upload, X, Image as ImageIcon,
+  CheckSquare, Square, CheckCircle2, AlertTriangle, Loader2,
 } from 'lucide-react';
 import {
   deciderPlacementCta, resoudreCta, evaluerPromo, passeFiltrePromo, FILTRES_PROMO,
@@ -15,6 +15,7 @@ import {
 } from '@/lib/cta';
 import { PromoBadge } from '@/components/PromoBadge';
 import { CtaField } from '@/components/CtaField';
+import { ImagePicker } from '@/components/ImagePicker';
 
 interface TrackedSubreddit {
   id: string;
@@ -57,8 +58,6 @@ export default function NewCampaignPage() {
   const [content, setContent] = useState('');
   const [url, setUrl] = useState('');
   const [imagePath, setImagePath] = useState('');
-  const [imagePreview, setImagePreview] = useState('');
-  const [uploading, setUploading] = useState(false);
   const [nsfw, setNsfw] = useState(false);
   const [ctaText, setCtaText] = useState('');
   const [ctaMode, setCtaMode] = useState<CtaMode>('auto');
@@ -119,34 +118,6 @@ export default function NewCampaignPage() {
 
   function parseJson(json: string, fallback: any = []) {
     try { return JSON.parse(json); } catch { return fallback; }
-  }
-
-  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append('image', file);
-      const res = await fetch('/api/campaigns/upload-image', { method: 'POST', body: formData });
-      if (res.ok) {
-        const data = await res.json();
-        setImagePath(data.imagePath);
-        setImagePreview(URL.createObjectURL(file));
-      } else {
-        const data = await res.json();
-        setError(data.error || "Erreur lors de l'upload");
-      }
-    } catch {
-      setError("Erreur lors de l'upload de l'image");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  function removeImage() {
-    setImagePath('');
-    setImagePreview('');
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -250,9 +221,14 @@ export default function NewCampaignPage() {
                   onChange={e => setMode(e.target.value)}
                   className="flex h-9 w-full rounded-md border border-input bg-background text-foreground px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
-                  <option value="manual">Manuel</option>
+                  <option value="manual">Manuel — je clique « Publier »</option>
                   <option value="automatic">Automatique</option>
                 </select>
+                <p className="text-xs text-muted-foreground">
+                  {mode === 'manual'
+                    ? 'Le bot ouvre chaque subreddit et remplit le formulaire (titre, image, texte, NSFW), puis attend que vous cliquiez « Publier » dans Chrome (écran distant). Délai réglable dans Paramètres avancés (5 min par défaut).'
+                    : 'Le bot remplit et publie tout seul.'}
+                </p>
               </div>
             </div>
           </CardContent>
@@ -416,39 +392,7 @@ export default function NewCampaignPage() {
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Image (pour posts image)</label>
-              {imagePreview ? (
-                <div className="relative inline-block">
-                  <img src={imagePreview} alt="Aperçu" className="max-h-48 rounded-lg border" />
-                  <button
-                    type="button"
-                    onClick={removeImage}
-                    className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 hover:opacity-80"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              ) : (
-                <label className="flex items-center justify-center w-full h-32 border-2 border-dashed border-muted-foreground/30 rounded-lg cursor-pointer hover:border-primary/50 transition-colors">
-                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    {uploading ? (
-                      <Loader2 className="h-6 w-6 animate-spin" />
-                    ) : (
-                      <>
-                        <ImageIcon className="h-8 w-8" />
-                        <span className="text-sm">Cliquer pour choisir une image</span>
-                        <span className="text-xs">JPG, PNG, GIF, WEBP — 20 Mo max</span>
-                      </>
-                    )}
-                  </div>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/gif,image/webp"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                    disabled={uploading}
-                  />
-                </label>
-              )}
+              <ImagePicker value={imagePath} onChange={setImagePath} />
             </div>
             <CtaField
               compte={compte}

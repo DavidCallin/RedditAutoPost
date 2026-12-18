@@ -31,7 +31,8 @@ const settingsConfig: Array<{ section: string; fields: SettingField[] }> = [
       { key: 'automation.selectorEngine', label: 'Moteur de sélecteurs', placeholder: 'default', description: 'Moteur utilisé pour détecter les éléments Reddit (default, aria, xpath)' },
       { key: 'automation.delayMin', label: 'Délai minimum entre deux publications', placeholder: '10', type: 'duration', defaultMs: 2000, description: 'Après chaque publication d\'une campagne, le bot attend un délai aléatoire entre le minimum et le maximum. Recommandé pour un même compte : 10 à 30 minutes.' },
       { key: 'automation.delayMax', label: 'Délai maximum entre deux publications', placeholder: '30', type: 'duration', defaultMs: 5000, description: 'Doit être supérieur ou égal au minimum (corrigé automatiquement sinon). 24 h maximum.' },
-      { key: 'automation.captchaTimeout', label: 'Attente de validation CAPTCHA', placeholder: '10', type: 'duration', defaultMs: 600_000, description: 'Quand Reddit demande de confirmer « je ne suis pas un robot », la campagne attend ce délai que vous le validiez dans Chrome, puis passe la publication en échec. Nécessite Chrome visible (Mode headless = false).' },
+      { key: 'automation.captchaTimeout', label: 'Attente d\'une intervention manuelle', placeholder: '10', type: 'duration', defaultMs: 600_000, description: 'Quand Reddit demande de confirmer « je ne suis pas un robot », ou que l\'image n\'a pas pu être jointe automatiquement, l\'outil attend ce délai que vous le fassiez dans Chrome (puis « Continuer »), sinon la publication passe en échec. Nécessite Chrome visible (Mode headless = false).' },
+      { key: 'automation.manualPublishTimeout', label: 'Attente du clic « Publier » (mode manuel)', placeholder: '5', type: 'duration', defaultMs: 300_000, description: 'Campagnes en mode manuel : le bot remplit le formulaire puis attend ce délai que vous cliquiez « Publier » dans Chrome. Passé ce délai, le subreddit est abandonné et le bot passe au suivant.' },
       { key: 'automation.retryAttempts', label: 'Tentatives de retry', placeholder: '3', description: 'Nombre de tentatives en cas d\'échec' },
       { key: 'automation.screenshotOnError', label: 'Screenshot sur erreur', placeholder: 'true', description: 'Capturer un screenshot lors d\'une erreur (true/false)' },
     ],
@@ -49,7 +50,8 @@ const settingsConfig: Array<{ section: string; fields: SettingField[] }> = [
     fields: [
       { key: 'app.logLevel', label: 'Niveau de log', placeholder: 'info', description: 'Niveau de journalisation (debug, info, warn, error)' },
       { key: 'app.timezone', label: 'Fuseau horaire', placeholder: 'Europe/Paris', description: 'Fuseau horaire par défaut pour les planifications' },
-      { key: 'app.vncUrl', label: 'Adresse de l\'écran distant (noVNC)', placeholder: 'http://localhost:6080/vnc.html', description: 'Facultatif. Sur un VPS : lien affiché quand une campagne attend une validation CAPTCHA, pour ouvrir Chrome à distance.' },
+      { key: 'media.libraryDir', label: 'Dossier des photos sur le serveur', placeholder: '~/photos', description: 'Dossier (et sous-dossiers) où vous déposez vos photos sur le serveur, pour les choisir avec « Depuis le serveur » dans Publier et dans les campagnes. ~ = dossier personnel de l\'utilisateur qui fait tourner l\'application.' },
+      { key: 'app.vncUrl', label: 'Adresse de l\'écran distant (noVNC)', placeholder: 'http://localhost:6080/vnc.html', description: 'Facultatif. Sur un VPS : lien affiché quand une publication attend une action manuelle (CAPTCHA, image), pour ouvrir Chrome à distance.' },
     ],
   },
 ];
