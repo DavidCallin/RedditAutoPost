@@ -198,7 +198,7 @@ export default function CampaignDetailPage() {
       <Card>
         <CardHeader><CardTitle className="text-base">Contenu de la publication</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <div><span className="text-muted-foreground font-medium">Titre :</span> {campaign.title || '(vide)'}</div>
+          <div className="whitespace-pre-line"><span className="text-muted-foreground font-medium">{campaign.title.includes('\n') ? 'Titres (à tour de rôle) :\n' : 'Titre : '}</span>{campaign.title || '(vide)'}</div>
           <div>
             <span className="text-muted-foreground font-medium">NSFW (18+) :</span>{' '}
             {campaign.nsfw ? <Badge variant="destructive" className="text-[10px]">Oui</Badge> : 'Non'}

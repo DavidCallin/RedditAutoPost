@@ -9,6 +9,8 @@ import { Send, Loader2, ExternalLink, AlertCircle, CheckCircle2 } from 'lucide-r
 import { type CtaMode } from '@/lib/cta';
 import { CtaField } from '@/components/CtaField';
 import { ImagePicker } from '@/components/ImagePicker';
+import { GardeFousInfo } from '@/components/GardeFousInfo';
+import { subredditARisque } from '@/lib/garde-fous';
 import { CampaignLiveBanner, type LiveProgress } from '@/components/CampaignLiveBanner';
 
 type Account = {
@@ -23,6 +25,7 @@ type Account = {
 type SubSuivi = { name: string; subscribers: number; postType: string; isNsfw: boolean; isAccessible: boolean };
 
 type PublishResult = {
+  notes?: string[];
   success: boolean;
   publishedUrl: string;
   error: string;
@@ -32,6 +35,7 @@ type PublishResult = {
 export default function PublishPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [suivis, setSuivis] = useState<SubSuivi[]>([]);
+  const [listeNoire, setListeNoire] = useState<string[]>([]);
   const [accountId, setAccountId] = useState('');
   const [subreddit, setSubreddit] = useState('');
   const [title, setTitle] = useState('');
@@ -68,6 +72,7 @@ export default function PublishPage() {
   }, []);
 
   const subChoisi = suivis.find((x) => x.name.toLowerCase() === subreddit.trim().toLowerCase());
+  const motRisque = subreddit.trim() ? subredditARisque(subreddit, listeNoire) : null;
 
   // Pendant la publication : l'outil attend-il une action manuelle dans Chrome ?
   useEffect(() => {
@@ -169,6 +174,9 @@ export default function PublishPage() {
                 {!result.success && result.error && (
                   <p className="text-sm text-destructive">{result.error}</p>
                 )}
+                {result.notes?.map((n, i) => (
+                  <p key={i} className="text-sm text-amber-600 dark:text-amber-400">{n}</p>
+                ))}
                 {result.success && result.cta && result.cta.placement !== 'none' && (
                   <p className={`text-sm ${result.cta.ok && !result.cta.risque ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400'}`}>
                     {result.cta.ok
@@ -207,6 +215,14 @@ export default function PublishPage() {
                     }))}
                     required
                   />
+                  {accountId && (
+                    <GardeFousInfo
+                      accountId={accountId}
+                      titres={title.trim() ? [title.trim()] : []}
+                      imagePath={type === 'image' ? imagePath : ''}
+                      onDonnees={(d) => setListeNoire(d.listeNoire)}
+                    />
+                  )}
                   {accountId && accounts.find((a) => a.id === accountId)?.status !== 'connected' && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       Ce compte n&apos;est pas connecté. Connectez-vous d&apos;abord via la page Comptes Reddit.
@@ -226,7 +242,7 @@ export default function PublishPage() {
                 >
                   <option value="">— Choisir parmi les subreddits suivis ({suivis.length}) —</option>
                   {suivis.map((x) => (
-                    <option key={x.name} value={x.name}>
+                    <option key={x.name} value={x.name} disabled={!!subredditARisque(x.name, listeNoire)}>
                       r/{x.name} · {x.subscribers.toLocaleString('fr-FR')} abonnés
                       {x.isNsfw ? ' · NSFW' : ''}
                       {x.postType === 'self' ? ' · texte seul' : x.postType === 'link' ? ' · liens/images' : ''}
@@ -244,6 +260,11 @@ export default function PublishPage() {
                   className="flex-1"
                 />
               </div>
+              {motRisque && (
+                <p className="text-xs font-medium text-destructive">
+                  ⚠ r/{subreddit} contient « {motRisque} » (liste noire) : subreddit à risque pour le compte, il est déconseillé d&apos;y publier.
+                </p>
+              )}
               {subChoisi?.postType === 'self' && type !== 'text' && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
                   r/{subChoisi.name} n&apos;accepte que les posts texte : {type === 'image' ? "l'image" : 'le lien'} ne pourra pas être publié.

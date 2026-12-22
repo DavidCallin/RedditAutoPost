@@ -1,3 +1,4 @@
+import { motsListeNoireActuels } from '@/lib/automation/protection';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
@@ -49,9 +50,9 @@ export async function POST(req: Request) {
     await page.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await new Promise(r => setTimeout(r, 1500));
 
-    let top, rejetes;
+    let top, rejetes, aRisque;
     try {
-      ({ top, rejetes } = await findTopSubreddits(page, keywords, count, nsfwFilter, promoFilter));
+      ({ top, rejetes, aRisque } = await findTopSubreddits(page, keywords, count, nsfwFilter, promoFilter, await motsListeNoireActuels()));
     } catch (err) {
       if (!(err instanceof RedditError)) throw err;
       await page.close();
@@ -104,6 +105,7 @@ export async function POST(req: Request) {
       keywords, count, nsfwFilter, promoFilter, results, alerte, account: account.username,
       activiteIncomplete: top.some(c => c.activiteInconnue),
       rejetes: rejetes.map(r => ({ name: r.name, subscribers: r.subscribers, promo: r.promo, promoRaison: r.promoRaison })),
+      aRisque: aRisque.map(r => ({ name: r.name, subscribers: r.subscribers, mot: r.mot })),
     });
   } catch (err) {
     return NextResponse.json({ error: `Erreur: ${String(err)}` }, { status: 500 });

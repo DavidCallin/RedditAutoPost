@@ -16,6 +16,8 @@ import {
 import { PromoBadge } from '@/components/PromoBadge';
 import { CtaField } from '@/components/CtaField';
 import { ImagePicker } from '@/components/ImagePicker';
+import { GardeFousInfo } from '@/components/GardeFousInfo';
+import { subredditARisque, titresCampagne } from '@/lib/garde-fous';
 
 interface TrackedSubreddit {
   id: string;
@@ -64,6 +66,7 @@ export default function NewCampaignPage() {
   const [ctaPerso, setCtaPerso] = useState(false);
   const [promoFiltre, setPromoFiltre] = useState<FiltrePromo>('all');
   const [mode, setMode] = useState('manual');
+  const [listeNoire, setListeNoire] = useState<string[]>([]);
 
   useEffect(() => {
     async function load() {
@@ -89,6 +92,10 @@ export default function NewCampaignPage() {
 
   // Subreddits affichés selon le filtre « Promo / CTA » (règles de chaque subreddit)
   const visibleSubs = trackedSubs.filter(t => passeFiltrePromo(evaluerPromo(t.subreddit).niveau, promoFiltre));
+  // Subreddits de la liste noire : affichés mais non sélectionnables
+  const risque = (nom: string) => subredditARisque(nom, listeNoire);
+  const selectionnables = visibleSubs.filter(t => !risque(t.subreddit.name));
+  const titres = titresCampagne(title).filter(Boolean);
 
   function changerFiltrePromo(f: FiltrePromo) {
     setPromoFiltre(f);
@@ -100,6 +107,8 @@ export default function NewCampaignPage() {
   }
 
   function toggleSub(subId: string) {
+    const t = trackedSubs.find(x => x.subreddit.id === subId);
+    if (t && risque(t.subreddit.name) && !selectedSubs.has(subId)) return;
     setSelectedSubs(prev => {
       const next = new Set(prev);
       if (next.has(subId)) next.delete(subId);
@@ -112,7 +121,7 @@ export default function NewCampaignPage() {
     if (allSelected) {
       setSelectedSubs(new Set());
     } else {
-      setSelectedSubs(new Set(visibleSubs.map(t => t.subreddit.id)));
+      setSelectedSubs(new Set(selectionnables.map(t => t.subreddit.id)));
     }
   }
 
@@ -124,6 +133,8 @@ export default function NewCampaignPage() {
     e.preventDefault();
     if (!name.trim()) { setError('Le nom est requis'); return; }
     if (selectedSubs.size === 0) { setError('Sélectionnez au moins un subreddit'); return; }
+    const tropLong = titresCampagne(title).find(t => t.length > 300);
+    if (tropLong) { setError(`Titre trop long (300 caractères max) : « ${tropLong.slice(0, 60)}… »`); return; }
 
     setSubmitting(true);
     setError('');
@@ -167,7 +178,7 @@ export default function NewCampaignPage() {
     );
   }
 
-  const allSelected = visibleSubs.length > 0 && visibleSubs.every(t => selectedSubs.has(t.subreddit.id));
+  const allSelected = selectionnables.length > 0 && selectionnables.every(t => selectedSubs.has(t.subreddit.id));
   const nsfwSubSelected = trackedSubs.some(t => t.subreddit.isNsfw && selectedSubs.has(t.subreddit.id));
 
   const compte = accounts.find(a => a.id === accountId) || null;
@@ -213,6 +224,15 @@ export default function NewCampaignPage() {
                     <option key={a.id} value={a.id}>{a.username}</option>
                   ))}
                 </select>
+                {accountId && (
+                  <GardeFousInfo
+                    accountId={accountId}
+                    titres={titres}
+                    imagePath={imagePath}
+                    nbPosts={selectedSubs.size}
+                    onDonnees={d => setListeNoire(d.listeNoire)}
+                  />
+                )}
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Mode</label>
@@ -282,6 +302,7 @@ export default function NewCampaignPage() {
               <div className="space-y-2">
                 {visibleSubs.map(t => {
                   const isSelected = selectedSubs.has(t.subreddit.id);
+                  const motRisque = risque(t.subreddit.name);
                   const promo = evaluerPromo(t.subreddit);
                   const titleReq = parseJson(t.subreddit.titleRequired);
                   const ctaSub = ctaResolu ? deciderPlacementCta(t.subreddit, ctaMode, ctaResolu) : null;
@@ -290,9 +311,11 @@ export default function NewCampaignPage() {
                     <div
                       key={t.subreddit.id}
                       onClick={() => toggleSub(t.subreddit.id)}
-                      className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${
-                        isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50'
+                      className={`flex items-center justify-between p-3 rounded-lg border transition-colors ${
+                        motRisque && !isSelected ? 'cursor-not-allowed opacity-60 border-border'
+                          : isSelected ? 'cursor-pointer border-primary bg-primary/5' : 'cursor-pointer border-border hover:bg-muted/50'
                       }`}
+                      title={motRisque ? `Subreddit à risque (mot-clé « ${motRisque} » de la liste noire) : non sélectionnable` : undefined}
                     >
                       <div className="flex items-center gap-3">
                         {isSelected ? (
@@ -309,6 +332,7 @@ export default function NewCampaignPage() {
                               </span>
                             )}
                             {t.subreddit.isNsfw && <Badge variant="destructive" className="text-[10px]">NSFW</Badge>}
+                            {motRisque && <Badge variant="warning" className="text-[10px]">À risque · {motRisque}</Badge>}
                             <PromoBadge niveau={promo.niveau} raison={promo.raison} explicite={promo.explicite} />
                             {t.subreddit.postType !== 'any' && (
                               <Badge variant="outline" className="text-[10px]">
@@ -354,13 +378,20 @@ export default function NewCampaignPage() {
               Le titre et le contenu seront automatiquement adaptés aux règles de chaque subreddit sélectionné.
             </p>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Titre du post</label>
-              <Input
+              <label className="text-sm font-medium">Titres du post (un par ligne)</label>
+              <textarea
                 value={title}
                 onChange={e => setTitle(e.target.value)}
-                maxLength={300}
-                placeholder="Titre (300 caractères max)"
+                rows={Math.min(8, Math.max(3, titres.length + 1))}
+                className="flex w-full rounded-md border border-input bg-background text-foreground px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                placeholder={'Would you say hi if you saw me like this?\nPink top, ginger hair and a smile just for you\n…'}
               />
+              <p className="text-xs text-muted-foreground">
+                {titres.length > 1
+                  ? `${titres.length} titres, utilisés à tour de rôle d'un subreddit à l'autre.`
+                  : 'Mettez plusieurs titres, un par ligne : Reddit repère le même titre publié dans plusieurs subreddits.'}
+                {' '}300 caractères max par titre.
+              </p>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium">Contenu</label>

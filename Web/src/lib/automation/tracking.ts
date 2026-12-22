@@ -1,3 +1,4 @@
+import { subredditARisque } from '@/lib/garde-fous';
 import type { Page } from 'puppeteer-core';
 import { prisma } from '@/lib/db';
 import {
@@ -130,8 +131,10 @@ export async function findTopSubreddits(
   count: number,
   nsfwFilter: NsfwFilter,
   promoFilter: FiltrePromo = 'all',
-): Promise<{ top: SubredditCandidate[]; rejetes: SubredditCandidate[] }> {
+  listeNoire: string[] = [],
+): Promise<{ top: SubredditCandidate[]; rejetes: SubredditCandidate[]; aRisque: Array<SubredditCandidate & { mot: string }> }> {
   const byName = new Map<string, SubredditCandidate>();
+  const aRisque: Array<SubredditCandidate & { mot: string }> = [];
   const circuit = new CoupeCircuit();
 
   for (const kw of keywords) {
@@ -141,7 +144,11 @@ export async function findTopSubreddits(
       if (nsfwFilter === 'nsfw' && !r.isNsfw) continue;
       if (nsfwFilter === 'sfw' && r.isNsfw) continue;
       const key = r.name.toLowerCase();
-      if (!byName.has(key)) byName.set(key, { ...r, postsLast24h: 0 });
+      if (byName.has(key) || aRisque.some(x => x.name.toLowerCase() === key)) continue;
+      // Subreddits à risque pour le compte (liste noire) : jamais proposés
+      const mot = subredditARisque(r.name, listeNoire);
+      if (mot) aRisque.push({ ...r, postsLast24h: 0, mot });
+      else byName.set(key, { ...r, postsLast24h: 0 });
     }
     await new Promise(res => setTimeout(res, 1000));
   }
@@ -195,5 +202,5 @@ export async function findTopSubreddits(
   const top = pool
     .sort((a, b) => (score.get(a.name)! - score.get(b.name)!) || b.subscribers - a.subscribers)
     .slice(0, count);
-  return { top, rejetes };
+  return { top, rejetes, aRisque };
 }

@@ -10,23 +10,23 @@ datasource db {
 // ─── Auth & Users ──────────────────────────────────────
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String    @unique
-  passwordHash  String
-  role          String    @default("user") // superadmin | admin | user
-  image         String?
-  active        Boolean   @default(true)
-  lastLoginAt   DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  name         String?
+  email        String    @unique
+  passwordHash String
+  role         String    @default("user") // superadmin | admin | user
+  image        String?
+  active       Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  sessions      Session[]
-  campaigns     Campaign[]
-  posts         Post[]
-  accounts      RedditAccount[]
-  logs          ExecutionLog[]
-  watches       SubredditWatch[]
+  sessions  Session[]
+  campaigns Campaign[]
+  posts     Post[]
+  accounts  RedditAccount[]
+  logs      ExecutionLog[]
+  watches   SubredditWatch[]
 
   @@index([role])
   @@map("users")
@@ -45,23 +45,33 @@ model Session {
 // ─── Reddit Accounts ───────────────────────────────────
 
 model RedditAccount {
-  id            String    @id @default(cuid())
-  username      String
-  profilePath   String    @default("")
-  status        String    @default("disconnected")
-  lastConnected DateTime?
-  lastUsed      DateTime?
-  ctaText          String @default("") // modèle de CTA ({telegram_username}, {telegram_url})
-  telegramUrl      String @default("")
-  telegramUsername String @default("")
-  userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  username         String
+  profilePath      String    @default("")
+  status           String    @default("disconnected")
+  lastConnected    DateTime?
+  lastUsed         DateTime?
+  ctaText          String    @default("") // modèle de CTA ({telegram_username}, {telegram_url})
+  telegramUrl      String    @default("")
+  telegramUsername String    @default("")
+  // Santé du compte (relevée sur Reddit) : voir src/lib/automation/account-health.ts
+  redditCreatedAt  DateTime?
+  linkKarma        Int       @default(0)
+  commentKarma     Int       @default(0)
+  emailVerified    Boolean   @default(false)
+  healthState      String    @default("unknown") // ok, young, shadowban, suspended, unknown
+  healthCheckedAt  DateTime?
+  // Pause automatique (retraits par Reddit) : plus aucune publication jusqu'à la reprise manuelle
+  pausedAt         DateTime?
+  pauseReason      String    @default("")
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  campaigns     Campaign[]
-  posts         Post[]
-  publications  Publication[]
+  campaigns    Campaign[]
+  posts        Post[]
+  publications Publication[]
 
   @@unique([username, userId])
   @@map("reddit_accounts")
@@ -70,36 +80,36 @@ model RedditAccount {
 // ─── Campaigns ─────────────────────────────────────────
 
 model Campaign {
-  id          String    @id @default(cuid())
+  id          String         @id @default(cuid())
   name        String
-  description String    @default("")
+  description String         @default("")
   accountId   String?
   account     RedditAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  status      String    @default("draft")
-  keywords    String    @default("")
-  title       String    @default("")
-  content     String    @default("")
-  url         String    @default("")
-  imagePath   String    @default("")
-  nsfw        Boolean   @default(false)
-  ctaText     String    @default("") @map("commentText") // CTA propre à la campagne (vide = CTA du compte)
-  ctaMode     String    @default("auto") // auto, body, comment, none
-  targetCount Int       @default(3)
-  mode        String    @default("manual")
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      String         @default("draft")
+  keywords    String         @default("")
+  title       String         @default("")
+  content     String         @default("")
+  url         String         @default("")
+  imagePath   String         @default("")
+  nsfw        Boolean        @default(false)
+  ctaText     String         @default("") @map("commentText") // CTA propre à la campagne (vide = CTA du compte)
+  ctaMode     String         @default("auto") // auto, body, comment, none
+  targetCount Int            @default(3)
+  mode        String         @default("manual")
   scheduledAt DateTime?
-  timezone    String    @default("UTC")
+  timezone    String         @default("UTC")
   deletedAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
-  posts       Post[]
-  subreddits  CampaignSubreddit[]
+  posts        Post[]
+  subreddits   CampaignSubreddit[]
   publications Publication[]
-  schedules   Schedule[]
-  reports     Report[]
-  logs        ExecutionLog[]
+  schedules    Schedule[]
+  reports      Report[]
+  logs         ExecutionLog[]
 
   @@index([status])
   @@index([userId])
@@ -109,23 +119,23 @@ model Campaign {
 // ─── Posts ──────────────────────────────────────────────
 
 model Post {
-  id         String    @id @default(cuid())
+  id         String         @id @default(cuid())
   name       String
   campaignId String?
-  campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaign   Campaign?      @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   accountId  String?
   account    RedditAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title      String    @default("")
-  content    String    @default("")
-  url        String    @default("")
-  type       String    @default("text")
-  nsfw       Boolean   @default(false)
-  isDraft    Boolean   @default(true)
-  isTemplate Boolean   @default(false)
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title      String         @default("")
+  content    String         @default("")
+  url        String         @default("")
+  type       String         @default("text")
+  nsfw       Boolean        @default(false)
+  isDraft    Boolean        @default(true)
+  isTemplate Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
 
   publications Publication[]
 
@@ -136,23 +146,23 @@ model Post {
 // ─── Subreddits ────────────────────────────────────────
 
 model Subreddit {
-  id              String    @id @default(cuid())
-  name            String    @unique
-  subscribers     Int?
-  postType        String    @default("any") // any, self, link
-  rules           String    @default("{}") // JSON: community rules
-  postingRules    String    @default("{}") // JSON: post_requirements
-  flairRequired   Boolean   @default(false)
-  titleRequired   String    @default("[]") // JSON: required strings in title
-  titleBlacklist  String    @default("[]") // JSON: blacklisted strings
-  accessibility   String    @default("public") // public, private, restricted
-  isAccessible    Boolean   @default(true)
-  isNsfw          Boolean   @default(false)
-  lastChecked     DateTime?
-  lastRulesCheck  DateTime?
-  createdAt       DateTime  @default(now())
+  id             String    @id @default(cuid())
+  name           String    @unique
+  subscribers    Int?
+  postType       String    @default("any") // any, self, link
+  rules          String    @default("{}") // JSON: community rules
+  postingRules   String    @default("{}") // JSON: post_requirements
+  flairRequired  Boolean   @default(false)
+  titleRequired  String    @default("[]") // JSON: required strings in title
+  titleBlacklist String    @default("[]") // JSON: blacklisted strings
+  accessibility  String    @default("public") // public, private, restricted
+  isAccessible   Boolean   @default(true)
+  isNsfw         Boolean   @default(false)
+  lastChecked    DateTime?
+  lastRulesCheck DateTime?
+  createdAt      DateTime  @default(now())
 
-  campaigns CampaignSubreddit[]
+  campaigns    CampaignSubreddit[]
   publications Publication[]
   watches      SubredditWatch[]
 
@@ -176,33 +186,37 @@ model CampaignSubreddit {
 // ─── Publications ──────────────────────────────────────
 
 model Publication {
-  id             String    @id @default(cuid())
+  id             String        @id @default(cuid())
   campaignId     String
-  campaign       Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign       Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   postId         String
-  post           Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  post           Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
   subredditId    String
-  subreddit      Subreddit @relation(fields: [subredditId], references: [id], onDelete: Cascade)
+  subreddit      Subreddit     @relation(fields: [subredditId], references: [id], onDelete: Cascade)
   accountId      String
   account        RedditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  status         String    @default("pending")
-  publishedUrl   String    @default("")
-  error          String    @default("")
-  screenshotPath String    @default("")
-  postState      String    @default("") // live, locked, removed_mod, removed_automod, removed_spam, deleted
-  nsfwConfirmed  Boolean?  // over_18 lu sur Reddit au dernier relevé
+  status         String        @default("pending")
+  publishedUrl   String        @default("")
+  error          String        @default("")
+  screenshotPath String        @default("")
+  postState      String        @default("") // live, locked, removed_mod, removed_automod, removed_spam, deleted
+  removedAt      DateTime? // première détection du retrait
+  title          String        @default("") // titre réellement publié (après rotation / adaptation)
+  imagePath      String        @default("") // image publiée
+  nsfwConfirmed  Boolean? // over_18 lu sur Reddit au dernier relevé
   lastCheckedAt  DateTime?
-  operationId    String    @unique
+  operationId    String        @unique
   scheduledAt    DateTime?
   executedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  logs ExecutionLog[]
+  logs     ExecutionLog[]
   trackers PostTracker[]
 
   @@index([status])
   @@index([campaignId])
+  @@index([accountId, executedAt])
   @@map("publications")
 }
 
@@ -244,13 +258,13 @@ model Report {
 // ─── Subreddit Tracking ────────────────────────────────
 
 model SubredditWatch {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   subredditId String
   subreddit   Subreddit @relation(fields: [subredditId], references: [id], onDelete: Cascade)
   userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
 
   snapshots SubredditSnapshot[]
 
@@ -260,16 +274,16 @@ model SubredditWatch {
 }
 
 model SubredditSnapshot {
-  id              String   @id @default(cuid())
+  id              String         @id @default(cuid())
   watchId         String
   watch           SubredditWatch @relation(fields: [watchId], references: [id], onDelete: Cascade)
-  subscribers     Int      @default(0)
-  activeUsers     Int      @default(0)
-  postsLast24h    Int      @default(0)
-  avgScore        Float    @default(0)
-  avgComments     Float    @default(0)
-  topPostingHours String   @default("[]")
-  checkedAt       DateTime @default(now())
+  subscribers     Int            @default(0)
+  activeUsers     Int            @default(0)
+  postsLast24h    Int            @default(0)
+  avgScore        Float          @default(0)
+  avgComments     Float          @default(0)
+  topPostingHours String         @default("[]")
+  checkedAt       DateTime       @default(now())
 
   @@index([watchId])
   @@index([checkedAt])
@@ -279,16 +293,16 @@ model SubredditSnapshot {
 // ─── Post Tracking (Performance) ───────────────────────
 
 model PostTracker {
-  id            String   @id @default(cuid())
+  id            String      @id @default(cuid())
   publicationId String
   publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  score         Int      @default(0)
-  upvoteRatio   Float    @default(0)
-  numComments   Int      @default(0)
-  state         String   @default("")
-  over18        Boolean  @default(false)
-  checkType     String   @default("1h") // 15m, 1h, 3h, 6h, 12h, 24h, 48h, 7d
-  checkedAt     DateTime @default(now())
+  score         Int         @default(0)
+  upvoteRatio   Float       @default(0)
+  numComments   Int         @default(0)
+  state         String      @default("")
+  over18        Boolean     @default(false)
+  checkType     String      @default("1h") // 15m, 1h, 3h, 6h, 12h, 24h, 48h, 7d
+  checkedAt     DateTime    @default(now())
 
   @@index([publicationId])
   @@map("post_trackers")

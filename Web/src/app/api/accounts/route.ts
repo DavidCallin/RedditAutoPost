@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { lireGardeFous, quotaCompte } from '@/lib/automation/protection';
+import { estJeune } from '@/lib/garde-fous';
 
 export async function GET() {
   const session = await auth();
@@ -10,7 +12,13 @@ export async function GET() {
     where: { userId: session.user.id },
     orderBy: { createdAt: 'desc' },
   });
-  return NextResponse.json(accounts);
+  // Garde-fous : compte jeune et quota de posts sur 24 h
+  const g = await lireGardeFous();
+  const enrichis = await Promise.all(accounts.map(async a => {
+    const jeune = (a.healthState === 'ok' || a.healthState === 'young') && estJeune(a, g);
+    return { ...a, jeune, quota: await quotaCompte(a.id, jeune, g) };
+  }));
+  return NextResponse.json(enrichis);
 }
 
 export async function POST(req: Request) {
@@ -20,6 +28,12 @@ export async function POST(req: Request) {
   const { username } = await req.json();
   if (!username || typeof username !== 'string') {
     return NextResponse.json({ error: 'Nom d\'utilisateur requis' }, { status: 400 });
+  }
+
+  // Paramètres avancés : nombre maximum de comptes par utilisateur (vide = pas de limite)
+  const max = parseInt((await prisma.setting.findUnique({ where: { key: 'security.maxAccountsPerUser' } }))?.value || '', 10);
+  if (Number.isFinite(max) && max > 0 && await prisma.redditAccount.count({ where: { userId: session.user.id } }) >= max) {
+    return NextResponse.json({ error: `Limite de ${max} comptes Reddit atteinte (Paramètres avancés)` }, { status: 409 });
   }
 
   const account = await prisma.redditAccount.create({

@@ -6,6 +6,11 @@ import { formatDuration } from '@/lib/duration';
 import { posterCommentaire } from './commenter';
 import { deciderPlacementCta, resoudreCta, retirerEmojis, ajouterCtaAuCorps, type CtaPlacement, type SubPourCta } from '@/lib/cta';
 import { attendreIntervention, type ControleAttente, type Journal } from './manual-wait';
+import {
+  lireGardeFous, santeAJour, blocageCompte, quotaCompte, messageQuota, cooldownSubreddit,
+  messageCooldown, chercherDoublons,
+} from './protection';
+import { DEFAUTS_GARDE_FOUS, ctaSansLien, motsListeNoire, subredditARisque, titresCampagne } from '@/lib/garde-fous';
 import path from 'path';
 import fs from 'fs';
 
@@ -15,6 +20,8 @@ type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'faile
 
 /** cancel / attente (CAPTCHA, image à ajouter à la main) / continuer : voir manual-wait.ts */
 interface CampaignState extends ControleAttente {
+  /** Compte Reddit utilisé (pour arrêter ses campagnes s'il est mis en pause) */
+  accountId?: string;
   /** Pause entre deux publications : heure de la prochaine (timestamp ms) */
   nextAt?: number;
   nextSubreddit?: string;
@@ -29,6 +36,18 @@ export function isCampaignRunning(campaignId: string): boolean {
 export function cancelCampaign(campaignId: string): void {
   const state = activeCampaigns.get(campaignId);
   if (state) state.cancel = true;
+}
+
+/** Arrête les campagnes en cours d'un compte (mis en pause). Retourne leur nombre. */
+export function annulerCampagnesDuCompte(accountId: string): number {
+  let n = 0;
+  for (const state of activeCampaigns.values()) {
+    if (state.accountId === accountId && !state.cancel) {
+      state.cancel = true;
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Bouton « Continuer » du bandeau : l'action manuelle demandée a été faite. */
@@ -79,11 +98,17 @@ async function getSettingMs(key: string, fallback: number): Promise<number> {
   return Number.isFinite(v) && v >= 0 ? v : fallback;
 }
 
-/** Délais min/max entre publications (paramètres, en ms), remis dans l'ordre si besoin */
+/**
+ * Délais min/max entre publications (paramètres, en ms), remis dans l'ordre si besoin.
+ * Jamais sous le plancher anti-spam (5 min par défaut) : des posts rapprochés déclenchent
+ * le filtre de Reddit.
+ */
 async function lireDelais(): Promise<{ min: number; max: number }> {
-  const min = await getSettingMs('automation.delayMin', 2000);
-  const max = await getSettingMs('automation.delayMax', 5000);
-  return min <= max ? { min, max } : { min: max, max: min };
+  const { delaiPlancherMs } = await lireGardeFous();
+  let min = Math.max(await getSettingMs('automation.delayMin', DEFAUTS_GARDE_FOUS.delaiMinMs), delaiPlancherMs);
+  let max = Math.max(await getSettingMs('automation.delayMax', DEFAUTS_GARDE_FOUS.delaiMaxMs), delaiPlancherMs);
+  if (min > max) [min, max] = [max, min];
+  return { min, max };
 }
 
 /** Attente interrompue dès que la campagne est annulée */
@@ -1335,8 +1360,40 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     await page.goto('https://www.reddit.com', { waitUntil: 'domcontentloaded', timeout: 15000 });
     await delay(1000, 2000);
 
-    // CTA de la campagne, sinon celui du compte Reddit ({telegram_username}, {telegram_url} remplacés)
-    const ctaCampagne = campaign.ctaMode === 'none' ? '' : resoudreCta(campaign.account, campaign.ctaText);
+    // ── Garde-fous du compte : pause, shadowban, suspension, compte jeune ──
+    const accountId = campaign.account.id;
+    state.accountId = accountId;
+    const logCampagne = (level: string, event: string, message: string) =>
+      prisma.executionLog.create({ data: { campaignId, userId, level, event, message } });
+    const g = await lireGardeFous();
+    const motsNoirs = motsListeNoire(g.listeNoire);
+    const sante = await santeAJour(page, accountId, 60 * 60 * 1000);
+    if (sante.message) await logCampagne(sante.etat === 'ok' ? 'info' : 'warning', 'account:health', sante.message);
+    const bloque = blocageCompte(await prisma.redditAccount.findUniqueOrThrow({ where: { id: accountId } }));
+    if (bloque) throw new Error(bloque);
+    const jeune = sante.jeune;
+
+    // CTA de la campagne, sinon celui du compte ({telegram_username}, {telegram_url} remplacés).
+    // Compte jeune : sans lien (les liens partent dans le filtre anti-spam), le nom Telegram reste.
+    let ctaCampagne = campaign.ctaMode === 'none' ? '' : resoudreCta(campaign.account, campaign.ctaText);
+    if (jeune && ctaCampagne) {
+      const sansLien = ctaSansLien(ctaCampagne);
+      if (sansLien !== ctaCampagne) {
+        ctaCampagne = sansLien;
+        await logCampagne('info', 'cta:no-link', `Compte jeune : CTA publié sans lien (« ${sansLien || 'vide'} »). Mettez le lien Telegram dans la bio du profil Reddit.`);
+      }
+    }
+
+    // Titres à tour de rôle (un par ligne) ; avertir des titres / photo déjà publiés récemment
+    const titres = titresCampagne(campaign.title);
+    const doublons = await chercherDoublons(accountId, titres, campaign.imagePath, g);
+    for (const d of doublons.titres) {
+      await logCampagne('warning', 'duplicate:title', `Titre déjà publié par ce compte le ${d.date.toLocaleDateString('fr-FR')} sur r/${d.subreddit} : « ${d.titre} ». Reddit repère les titres répétés : variez-les.`);
+    }
+    if (doublons.image) {
+      await logCampagne('warning', 'duplicate:image', `Cette photo a déjà été publiée ${doublons.image.fois} fois par ce compte ces derniers jours (dernière fois sur r/${doublons.image.subreddit}, le ${doublons.image.date.toLocaleDateString('fr-FR')}).`);
+    }
+    let tentatives = 0;
 
     let succeeded = 0;
     let failedCount = 0;
@@ -1368,7 +1425,39 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
         continue;
       }
 
-      const adaptedTitle = adaptTitle(campaign.title, sub);
+      // Compte mis en pause pendant la campagne (retraits par Reddit) : arrêt
+      const etatCompte = await prisma.redditAccount.findUniqueOrThrow({ where: { id: accountId } });
+      const blocage = blocageCompte(etatCompte);
+      if (blocage) {
+        await logCampagne('error', 'account:blocked', blocage);
+        skippedCount += campaign.subreddits.length - index;
+        break;
+      }
+
+      const motRisque = subredditARisque(sub.name, motsNoirs);
+      if (motRisque) {
+        await logCampagne('warning', 'publication:skipped', `r/${sub.name} ignoré — subreddit à risque (mot-clé « ${motRisque} » de la liste noire, Paramètres avancés).`);
+        skippedCount++;
+        continue;
+      }
+
+      const cooldown = await cooldownSubreddit(accountId, sub.id, g);
+      if (cooldown) {
+        await logCampagne('warning', 'publication:skipped', `r/${sub.name} ignoré — ${messageCooldown(sub.name, cooldown, g)}`);
+        skippedCount++;
+        continue;
+      }
+
+      const quota = await quotaCompte(accountId, jeune, g);
+      if (quota.utilises >= quota.max) {
+        const restants = campaign.subreddits.length - index;
+        await logCampagne('warning', 'quota:reached', `${messageQuota(quota, jeune)} ${restants} subreddit(s) non traité(s) : relancez la campagne après cette heure (les subreddits déjà publiés seront sautés).`);
+        skippedCount += restants;
+        break;
+      }
+
+      const adaptedTitle = adaptTitle(titres[tentatives % titres.length], sub);
+      tentatives++;
       const postType = getPostType(campaign.url, campaign.imagePath, sub);
 
       const publication = await prisma.publication.create({
@@ -1378,6 +1467,8 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
           subredditId: cs.subredditId,
           accountId: campaign.account!.id,
           status: 'running',
+          title: adaptedTitle,
+          imagePath: postType === 'image' ? campaign.imagePath : '',
           operationId: `${campaignId}-${cs.subredditId}-${Date.now()}`,
         },
       });

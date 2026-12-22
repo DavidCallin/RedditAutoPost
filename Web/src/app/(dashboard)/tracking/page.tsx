@@ -51,6 +51,8 @@ interface SearchResult {
   isNsfw: boolean;
   description: string;
   alreadyTracked: boolean;
+  /** Mot-clé de la liste noire contenu dans le nom (subreddit à risque) */
+  risque?: string | null;
 }
 
 /** Détail d'une erreur Reddit renvoyé par l'API (voir RedditError.versJson) */
@@ -130,6 +132,7 @@ export default function TrackingPage() {
   const [autoNsfw, setAutoNsfw] = useState<'all' | 'nsfw' | 'sfw'>('all');
   const [autoPromo, setAutoPromo] = useState<FiltrePromo>('all');
   const [autoRejetes, setAutoRejetes] = useState<Array<{ name: string; subscribers: number; promo?: NiveauPromo; promoRaison?: string }>>([]);
+  const [autoRisque, setAutoRisque] = useState<Array<{ name: string; subscribers: number; mot: string }>>([]);
   const [autoRunning, setAutoRunning] = useState(false);
   const [autoError, setAutoError] = useState<DetailErreur | null>(null);
   const [autoResults, setAutoResults] = useState<AutoResult[]>([]);
@@ -250,6 +253,7 @@ export default function TrackingPage() {
     setAutoError(null);
     setAutoResults([]);
     setAutoRejetes([]);
+    setAutoRisque([]);
     setAutoAlerte('');
     setAutoActiviteIncomplete(false);
     try {
@@ -262,6 +266,7 @@ export default function TrackingPage() {
       if (res.ok) {
         setAutoResults(data.results);
         setAutoRejetes(data.rejetes || []);
+        setAutoRisque(data.aRisque || []);
         setAutoAlerte(data.alerte || '');
         setAutoActiviteIncomplete(!!data.activiteIncomplete);
         if (data.results.length === 0) {
@@ -528,6 +533,21 @@ export default function TrackingPage() {
               </ul>
             </details>
           )}
+          {autoRisque.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-amber-600 dark:text-amber-400">
+                {autoRisque.length} subreddit{autoRisque.length > 1 ? 's' : ''} à risque écarté{autoRisque.length > 1 ? 's' : ''} (liste noire, Paramètres avancés)
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {autoRisque.map(r => (
+                  <li key={r.name} className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">r/{r.name}</span>
+                    <span className="text-xs text-muted-foreground">{r.subscribers.toLocaleString('fr-FR')} abonnés · mot-clé « {r.mot} »</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </CardContent>
       </Card>
 
@@ -596,6 +616,11 @@ export default function TrackingPage() {
                             <td className="p-2 font-medium">
                               r/{r.name}
                               {r.isNsfw && <Badge variant="destructive" className="ml-2 text-[10px]">NSFW</Badge>}
+                              {r.risque && (
+                                <span title={`Mot-clé « ${r.risque} » de la liste noire : subreddit à risque pour le compte`}>
+                                  <Badge variant="warning" className="ml-2 text-[10px]">À risque</Badge>
+                                </span>
+                              )}
                             </td>
                             <td className="p-2 text-right font-mono">{r.subscribers.toLocaleString('fr-FR')}</td>
                             <td className="p-2 text-muted-foreground text-xs max-w-[200px] truncate">{r.description}</td>

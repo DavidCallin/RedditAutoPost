@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/db';
 import { launchBrowser } from './browser';
 import { findBrowserByUsername } from './browser-registry';
+import { enregistrerRetraitReddit } from './protection';
+import { annulerCampagnesDuCompte } from './campaign-runner';
 import type { Browser, Page } from 'puppeteer-core';
 
 /** État d'un post Reddit, tel que l'outil le classe */
@@ -136,6 +138,7 @@ export async function checkPostPerformances(): Promise<void> {
       executedAt: true,
       postState: true,
       campaignId: true,
+      accountId: true,
       subreddit: { select: { name: true } },
       account: { select: { username: true } },
       campaign: { select: { userId: true } },
@@ -189,14 +192,18 @@ export async function checkPostPerformances(): Promise<void> {
           },
         });
 
+        const wasRemoved = REMOVED_STATES.includes(pub.postState as PostState);
+        const vientDEtreRetire = REMOVED_STATES.includes(stats.state) && !wasRemoved;
         await prisma.publication.update({
           where: { id: pub.id },
-          data: { postState: stats.state, nsfwConfirmed: stats.over18, lastCheckedAt: new Date() },
+          data: {
+            postState: stats.state, nsfwConfirmed: stats.over18, lastCheckedAt: new Date(),
+            ...(vientDEtreRetire ? { removedAt: new Date() } : {}),
+          },
         });
 
         // Alerte : le post vient de passer à l'état retiré / supprimé
-        const wasRemoved = REMOVED_STATES.includes(pub.postState as PostState);
-        if (REMOVED_STATES.includes(stats.state) && !wasRemoved) {
+        if (vientDEtreRetire) {
           await prisma.executionLog.create({
             data: {
               campaignId: pub.campaignId,
@@ -207,6 +214,21 @@ export async function checkPostPerformances(): Promise<void> {
               message: `Post ${STATE_LABELS[stats.state].toLowerCase()} sur r/${pub.subreddit.name} (relevé ${checkType}) — ${pub.publishedUrl}`,
             },
           });
+
+          // Retraits répétés par les filtres de Reddit : pause du compte
+          if (stats.state === 'removed_spam' && await enregistrerRetraitReddit(pub.accountId)) {
+            const stoppees = annulerCampagnesDuCompte(pub.accountId);
+            const compte = await prisma.redditAccount.findUnique({ where: { id: pub.accountId }, select: { pauseReason: true } });
+            await prisma.executionLog.create({
+              data: {
+                campaignId: pub.campaignId,
+                userId: pub.campaign.userId,
+                level: 'error',
+                event: 'account:paused',
+                message: `u/${username} mis en pause : ${compte?.pauseReason ?? ''}${stoppees ? ` ${stoppees} campagne(s) en cours arrêtée(s).` : ''}`,
+              },
+            });
+          }
         }
 
         await new Promise(r => setTimeout(r, 2000));

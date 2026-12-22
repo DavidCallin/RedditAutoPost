@@ -5,8 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Trash2, Globe, RefreshCw, LogIn, Send, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash2, Globe, RefreshCw, LogIn, Send, ChevronDown, ChevronUp, HeartPulse, PauseCircle, Play } from 'lucide-react';
 import { resoudreCta, DEFAULT_CTA_TEMPLATE } from '@/lib/cta';
+import { LIBELLES_SANTE } from '@/lib/garde-fous';
 
 type Account = {
   id: string;
@@ -16,7 +17,70 @@ type Account = {
   ctaText: string;
   telegramUrl: string;
   telegramUsername: string;
+  redditCreatedAt: string | null;
+  linkKarma: number;
+  commentKarma: number;
+  emailVerified: boolean;
+  healthState: string;
+  healthCheckedAt: string | null;
+  pausedAt: string | null;
+  pauseReason: string;
+  jeune: boolean;
+  quota: { utilises: number; max: number; libreA: string | null };
 };
+
+const VARIANTE_SANTE: Record<string, 'success' | 'warning' | 'destructive' | 'secondary'> = {
+  ok: 'success', young: 'warning', shadowban: 'destructive', suspended: 'destructive', unknown: 'secondary',
+};
+
+/** Santé du compte : âge, karma, e-mail, shadowban, quota du jour, pause */
+function SanteCompte({ a, onAction, occupe }: { a: Account; onAction: (action: 'health' | 'resume') => void; occupe: boolean }) {
+  const ageJours = a.redditCreatedAt ? Math.floor((Date.now() - new Date(a.redditCreatedAt).getTime()) / 86_400_000) : null;
+  return (
+    <div className="space-y-2 rounded-md border p-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={VARIANTE_SANTE[a.healthState] || 'secondary'}>{LIBELLES_SANTE[a.healthState] || a.healthState}</Badge>
+        <span className={a.quota.utilises >= a.quota.max ? 'font-medium text-destructive' : 'text-muted-foreground'}>
+          {a.quota.utilises}/{a.quota.max} posts sur 24 h{a.jeune ? ' (compte jeune)' : ''}
+        </span>
+        <Button variant="ghost" size="sm" className="ml-auto h-7 px-2" onClick={() => onAction('health')} disabled={occupe}
+          title="Vérifie l'âge, le karma, l'e-mail et le shadowban (profil vu sans être connecté)">
+          <HeartPulse className="h-3 w-3 mr-1" />Santé
+        </Button>
+      </div>
+      {a.healthCheckedAt && a.healthState !== 'unknown' && (
+        <p className="text-muted-foreground">
+          {ageJours !== null && <>{ageJours} j · </>}
+          {a.linkKarma + a.commentKarma} karma ({a.linkKarma} posts, {a.commentKarma} commentaires) ·{' '}
+          <span className={a.emailVerified ? '' : 'text-amber-600 dark:text-amber-400'}>
+            e-mail {a.emailVerified ? 'vérifié' : 'non vérifié'}
+          </span>
+          {' '}· vérifié le {new Date(a.healthCheckedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}
+        </p>
+      )}
+      {a.healthState === 'young' && (
+        <p className="text-amber-600 dark:text-amber-400">
+          Compte jeune : quota réduit et CTA sans lien. Commentez dans des subreddits pour gagner du karma et mettez le lien Telegram dans la bio.
+        </p>
+      )}
+      {(a.healthState === 'shadowban' || a.healthState === 'suspended') && (
+        <p className="text-destructive">
+          {a.healthState === 'shadowban' ? 'Profil invisible sans connexion : shadowban probable.' : 'Compte suspendu.'} Publications bloquées.{' '}
+          <a href="https://www.reddit.com/appeals" target="_blank" rel="noopener noreferrer" className="underline">Faire appel</a>
+        </p>
+      )}
+      {a.pausedAt && (
+        <div className="space-y-1 rounded bg-destructive/10 p-2 text-destructive">
+          <p className="flex items-center gap-1 font-medium"><PauseCircle className="h-3 w-3" />En pause depuis le {new Date(a.pausedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</p>
+          <p>{a.pauseReason}</p>
+          <Button size="sm" variant="outline" className="h-7" onClick={() => onAction('resume')} disabled={occupe}>
+            <Play className="h-3 w-3 mr-1" />Reprendre
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 type CtaForm = { ctaText: string; telegramUrl: string; telegramUsername: string };
 
@@ -113,13 +177,34 @@ export default function AccountsPage() {
 
   async function handleCreate() {
     if (!username.trim()) return;
-    await fetch('/api/accounts', {
+    const res = await fetch('/api/accounts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: username.trim() }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setActionMsg(data.error || 'Erreur lors de l\'ajout');
+      return;
+    }
     setUsername('');
     await load();
+  }
+
+  async function handleSante(id: string, action: 'health' | 'resume') {
+    if (action === 'resume' && !confirm('Reprendre les publications avec ce compte ? Vérifiez d\'abord sa santé (shadowban) et espacez les posts.')) return;
+    setActionMsg(action === 'health' ? 'Vérification de la santé du compte…' : 'Reprise du compte…');
+    startTransition(async () => {
+      try {
+        const res = await fetch(`/api/accounts/${id}/${action}`, { method: 'POST' });
+        const data = await res.json();
+        setActionMsg(data.error || data.message || (action === 'resume' ? 'Compte repris' : 'Vérification terminée'));
+        await load();
+        setTimeout(() => setActionMsg(''), 10000);
+      } catch {
+        setActionMsg('Erreur réseau');
+      }
+    });
   }
 
   async function handleDelete(id: string) {
@@ -247,6 +332,7 @@ export default function AccountsPage() {
                     )}
                   </div>
                 </div>
+                <SanteCompte a={a} onAction={action => handleSante(a.id, action)} occupe={isPending} />
                 <div className="flex gap-2 flex-wrap">
                   <Button variant="outline" size="sm" onClick={() => handleAutoConnect(a.id)} disabled={isPending}>
                     <LogIn className="h-3 w-3 mr-1" />

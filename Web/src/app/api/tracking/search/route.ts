@@ -1,3 +1,5 @@
+import { motsListeNoireActuels } from '@/lib/automation/protection';
+import { subredditARisque } from '@/lib/garde-fous';
 import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
@@ -45,9 +47,12 @@ export async function GET(req: Request) {
     });
     const trackedNames = new Set(tracked.map(w => w.subreddit.name.toLowerCase()));
 
+    const motsNoirs = await motsListeNoireActuels();
     const enriched = results.map(r => ({
       ...r,
       alreadyTracked: trackedNames.has(r.name.toLowerCase()),
+      // Mot-clé de la liste noire contenu dans le nom (subreddit à risque), ou null
+      risque: subredditARisque(r.name, motsNoirs),
     }));
 
     return NextResponse.json(enriched);
