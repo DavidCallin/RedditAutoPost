@@ -63,11 +63,27 @@ function SanteCompte({ a, onAction, occupe }: { a: Account; onAction: (action: '
           Compte jeune : quota réduit et CTA sans lien. Commentez dans des subreddits pour gagner du karma et mettez le lien Telegram dans la bio.
         </p>
       )}
-      {(a.healthState === 'shadowban' || a.healthState === 'suspended') && (
+      {a.healthState === 'shadowban' && (
         <p className="text-destructive">
-          {a.healthState === 'shadowban' ? 'Profil invisible sans connexion : shadowban probable.' : 'Compte suspendu.'} Publications bloquées.{' '}
+          Profil invisible sans connexion : shadowban probable. Publications bloquées.{' '}
           <a href="https://www.reddit.com/appeals" target="_blank" rel="noopener noreferrer" className="underline">Faire appel</a>
         </p>
+      )}
+      {a.healthState === 'suspended' && (
+        <div className="space-y-1 text-destructive">
+          <p className="font-medium">Compte suspendu ou restreint par Reddit. Publications bloquées.</p>
+          <p>
+            1. Regardez les{' '}
+            <a href="https://www.reddit.com/notifications" target="_blank" rel="noopener noreferrer" className="underline">notifications du compte</a>.
+            Si Reddit demande de vérifier que vous êtes humain (« Verify your account »), faites-le depuis votre téléphone
+            ou ordinateur habituel : vérification humaine, pas « register as an app ». Puis cliquez sur « Santé ».
+          </p>
+          <p>
+            2. Sinon, c&apos;est une vraie suspension :{' '}
+            <a href="https://www.reddit.com/appeals" target="_blank" rel="noopener noreferrer" className="underline">faire appel</a>
+            {' '}(un seul appel, court et honnête). Ne créez pas de nouveau compte pour contourner la suspension.
+          </p>
+        </div>
       )}
       {a.pausedAt && (
         <div className="space-y-1 rounded bg-destructive/10 p-2 text-destructive">

@@ -150,7 +150,10 @@ export async function verifierSanteCompte(page: Page, accountId: string): Promis
   const suspendu = (me && !autreCompte && me.is_suspended === true) || r.publicSuspendu;
   if (suspendu) {
     etat = 'suspended';
-    message = 'Compte suspendu par Reddit : aucune publication possible. Faites appel sur https://www.reddit.com/appeals.';
+    message = 'Compte suspendu ou restreint par Reddit : aucune publication possible. '
+      + 'Regardez d\'abord les notifications du compte sur reddit.com : si Reddit demande de vérifier que vous êtes humain '
+      + '(« Verify your account »), faites-le depuis votre téléphone ou ordinateur habituel (vérification humaine, pas « register as an app »), '
+      + 'puis cliquez à nouveau sur « Santé ». Sinon, c\'est une vraie suspension : faites appel sur https://www.reddit.com/appeals.';
   } else if (r.publicStatus === 404) {
     etat = 'shadowban';
     message = 'Profil introuvable pour un visiteur non connecté : le compte est probablement en shadowban (ses posts sont invisibles). Publications bloquées. Faites appel sur https://www.reddit.com/appeals.';
@@ -198,7 +201,9 @@ export function blocageCompte(a: { username: string; pausedAt: Date | null; paus
     return `u/${a.username} est en pause depuis le ${a.pausedAt.toLocaleString('fr-FR')} : ${a.pauseReason} Reprenez-le dans Comptes Reddit quand c'est réglé.`;
   }
   if (a.healthState === 'shadowban') return `u/${a.username} semble en shadowban : publications bloquées. Vérifiez-le dans Comptes Reddit et faites appel sur https://www.reddit.com/appeals.`;
-  if (a.healthState === 'suspended') return `u/${a.username} est suspendu par Reddit : publications impossibles.`;
+  if (a.healthState === 'suspended') {
+    return `u/${a.username} est suspendu ou restreint par Reddit : publications impossibles. Si Reddit demande de vérifier que vous êtes humain (notifications du compte), faites-le puis cliquez sur « Santé » dans Comptes Reddit ; sinon, faites appel sur https://www.reddit.com/appeals.`;
+  }
   return null;
 }
 

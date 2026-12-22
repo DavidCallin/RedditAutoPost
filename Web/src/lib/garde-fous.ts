@@ -104,6 +104,6 @@ export const LIBELLES_SANTE: Record<string, string> = {
   ok: 'Compte sain',
   young: 'Compte jeune',
   shadowban: 'Shadowban',
-  suspended: 'Suspendu',
+  suspended: 'Suspendu / restreint',
   unknown: 'Non vérifié',
 };

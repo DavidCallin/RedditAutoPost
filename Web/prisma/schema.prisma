@@ -338,3 +338,22 @@ model Setting {
 
   @@map("settings")
 }
+
+// ─── À commenter ────────────────────────────────────────
+// Posts Reddit proposés à commenter (à la main) : pour ne pas les reproposer.
+model CommentTarget {
+  id        String   @id @default(cuid())
+  userId    String
+  postId    String // identifiant Reddit du post (sans « t3_ »)
+  subreddit String
+  title     String
+  url       String
+  author    String   @default("")
+  status    String   @default("envoye") // envoye, commente, ignore
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, postId])
+  @@index([userId, updatedAt])
+  @@map("comment_targets")
+}
