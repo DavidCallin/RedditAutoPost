@@ -162,6 +162,7 @@ export async function POST(req: Request) {
       options: {
         nsfw: nsfw === true,
         subIsNsfw: dbSubreddit.isNsfw,
+        compte: account.username,
         // Pause avec Chrome ouvert : CAPTCHA à valider ou image à ajouter à la main
         ...rappelsIntervention(page, {
           ctrl: suivi, subreddit: subredditName, headless, timeoutMs,

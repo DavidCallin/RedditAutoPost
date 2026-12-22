@@ -3,7 +3,7 @@ import type { Browser } from 'puppeteer-core';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { launchBrowser } from '@/lib/automation/browser';
-import { findBrowserByUsername } from '@/lib/automation/browser-registry';
+import { findBrowserByUsername, registerBrowser } from '@/lib/automation/browser-registry';
 import { verifierSanteCompte } from '@/lib/automation/protection';
 
 /** Bilan de santé du compte : âge, karma, e-mail vérifié, test du shadowban. */
@@ -23,7 +23,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
     if (existant) {
       browser = existant.browser;
     } else {
-      browser = await launchBrowser(account.username, { headless: true });
+      // Mode du réglage « headless » (visible sur le VPS) : Reddit bloque plus souvent Chrome invisible
+      const headless = (await prisma.setting.findUnique({ where: { key: 'chrome.headless' } }))?.value === 'true';
+      browser = await launchBrowser(account.username, { headless });
+      registerBrowser(browser, { username: account.username, purpose: 'check', headless });
       fermer = true;
     }
     const page = await browser.newPage();

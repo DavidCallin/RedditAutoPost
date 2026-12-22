@@ -661,6 +661,8 @@ export interface PostOptions {
    * lui-même sur « Publier » dans Chrome (ce qui ne peut pas être rempli lui est signalé).
    */
   manuel?: PublicationManuelle;
+  /** Nom du compte Reddit : pour retrouver un post publié dans ses publications */
+  compte?: string;
 }
 
 export interface PublicationManuelle {
@@ -676,7 +678,7 @@ type ResultatAttenteClic = { etat: 'publie'; url: string } | { etat: 'passe' | '
  * ou en retrouvant le post dans ses publications si le formulaire a été quitté).
  * « Passer » dans l'application (ctrl.continuer) abandonne ce subreddit.
  */
-async function attendreClicPublier(page: Page, subredditName: string, aFaire: string[], m: PublicationManuelle, depuis: number): Promise<ResultatAttenteClic> {
+async function attendreClicPublier(page: Page, subredditName: string, aFaire: string[], m: PublicationManuelle, depuis: number, compte?: string): Promise<ResultatAttenteClic> {
   const deadline = Date.now() + m.timeoutMs;
   const message = `Formulaire rempli sur r/${subredditName} : vérifiez-le et cliquez « Publier » dans Chrome.`
     + (aFaire.length ? ` À faire avant : ${aFaire.join(' ; ')}.` : '');
@@ -697,7 +699,7 @@ async function attendreClicPublier(page: Page, subredditName: string, aFaire: st
       let chemin = '';
       try { chemin = new URL(adresse).pathname.toLowerCase(); } catch {}
       if (chemin && !chemin.includes('/submit')) {
-        const retrouve = await retrouverPostPublie(page, subredditName, depuis);
+        const retrouve = await retrouverPostPublie(page, subredditName, depuis, compte);
         return retrouve ? { etat: 'publie', url: retrouve } : { etat: 'quitte' };
       }
     }
@@ -917,14 +919,17 @@ function urlPostDepuis(adresse: string, subredditName: string): string | null {
  * Cherche le post dans les dernières publications du compte : le post a pu partir même si
  * la page n'a pas affiché le résultat attendu (redirection inattendue, page lente…).
  */
-async function retrouverPostPublie(page: Page, subredditName: string, depuis: number): Promise<string | null> {
+async function retrouverPostPublie(page: Page, subredditName: string, depuis: number, compte?: string): Promise<string | null> {
   for (let essai = 0; essai < 3; essai++) {
     if (essai > 0) await new Promise(r => setTimeout(r, 4000));
     try {
-      const url = await page.evaluate(async (sub: string, apres: number) => {
+      const url = await page.evaluate(async (sub: string, apres: number, connu: string) => {
         const opts: RequestInit = { credentials: 'include', headers: { Accept: 'application/json' } };
-        const me = await fetch('https://www.reddit.com/api/me.json', opts).then(r => r.json()).catch(() => null);
-        const nom = me?.data?.name || me?.name;
+        let nom = connu;
+        if (!nom) {
+          const me = await fetch('https://www.reddit.com/api/me.json', opts).then(r => r.json()).catch(() => null);
+          nom = me?.data?.name || me?.name || '';
+        }
         if (!nom) return null;
         const liste = await fetch(`https://www.reddit.com/user/${encodeURIComponent(nom)}/submitted.json?limit=10&sort=new&raw_json=1`, opts)
           .then(r => r.json()).catch(() => null);
@@ -935,7 +940,7 @@ async function retrouverPostPublie(page: Page, subredditName: string, depuis: nu
           return `https://www.reddit.com${d.permalink}`;
         }
         return null;
-      }, subredditName, depuis);
+      }, subredditName, depuis, compte || '');
       if (url) return url;
     } catch {
       // page en cours de navigation : nouvel essai
@@ -993,7 +998,7 @@ export async function postToSubreddit(
         debutEnvoi = debutImage;
         // Publié à la main pendant la pause ? Ne rien retaper sur la page du post.
         if (!page.url().includes('/submit')) {
-          const retrouve = await retrouverPostPublie(page, subredditName, debutImage);
+          const retrouve = await retrouverPostPublie(page, subredditName, debutImage, options.compte);
           if (retrouve) return { success: true, publishedUrl: retrouve, error: '', screenshotPath: '', bodyTyped: false };
           throw new Error('Le formulaire de publication a été quitté pendant l\'ajout manuel de l\'image');
         }
@@ -1039,7 +1044,7 @@ export async function postToSubreddit(
         }
       }
       debutEnvoi ||= Date.now();
-      const r = await attendreClicPublier(page, subredditName, aFaire, options.manuel, debutEnvoi);
+      const r = await attendreClicPublier(page, subredditName, aFaire, options.manuel, debutEnvoi, options.compte);
       if (r.etat === 'publie') return { success: true, publishedUrl: r.url, error: '', screenshotPath: '', bodyTyped };
       if (r.etat === 'passe') {
         return { success: false, publishedUrl: '', error: 'Passé sans publier (bouton « Passer » de l\'application)', screenshotPath: '', bodyTyped, skipped: true };
@@ -1137,7 +1142,7 @@ export async function postToSubreddit(
 
       if (!navOk) {
         // La page n'a pas bougé comme prévu : le post est peut-être quand même parti
-        const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi);
+        const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi, options.compte);
         if (retrouve) {
           publishedUrl = retrouve;
         } else {
@@ -1157,7 +1162,7 @@ export async function postToSubreddit(
     if (!publishedUrl) {
       await new Promise(r => setTimeout(r, 2000));
       publishedUrl = urlPostDepuis(page.url(), subredditName)
-        || await retrouverPostPublie(page, subredditName, debutEnvoi)
+        || await retrouverPostPublie(page, subredditName, debutEnvoi, options.compte)
         || page.url();
     }
 
@@ -1171,7 +1176,7 @@ export async function postToSubreddit(
   } catch (err) {
     // Erreur après le clic sur Publier : vérifier que le post n'est pas parti quand même
     if (debutEnvoi) {
-      const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi).catch(() => null);
+      const retrouve = await retrouverPostPublie(page, subredditName, debutEnvoi, options.compte).catch(() => null);
       if (retrouve) return { success: true, publishedUrl: retrouve, error: '', screenshotPath: '', bodyTyped };
     }
     let screenshotPath = '';
@@ -1503,6 +1508,7 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
             ctrl: state, subreddit: sub.name, headless, timeoutMs: captchaTimeoutMs, log: journal,
           }),
           manuel: modeManuel ? { ctrl: state, timeoutMs: manuelTimeoutMs, log: journal } : undefined,
+          compte: campaign.account.username,
         },
       });
 

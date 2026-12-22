@@ -48,32 +48,76 @@ export interface BilanSante {
 
 interface ReponseSante {
   me: { name?: string; created_utc?: number; link_karma?: number; comment_karma?: number; has_verified_email?: boolean; is_suspended?: boolean } | null;
+  /** Code HTTP de /api/me.json (0 = erreur réseau) */
+  meStatus: number;
   /** Profil vu sans être connecté : 200, 404 (invisible = shadowban), autre = indéterminé */
   publicStatus: number;
   publicSuspendu: boolean;
 }
 
-/** Lit le compte connecté (/api/me.json) puis son profil vu par un visiteur anonyme. */
+type DonneesMe = NonNullable<ReponseSante['me']>;
+
+/** fetch JSON dans la page (cookies inclus ou non) : { status, data } ; status 0 = erreur réseau / CORS */
+async function jsonDansPage(page: Page, url: string, cookies: boolean): Promise<{ status: number; data: any }> {
+  return page.evaluate(async (u: string, avec: boolean) => {
+    try {
+      const r = await fetch(u, { credentials: avec ? 'include' : 'omit', headers: { Accept: 'application/json' } });
+      const texte = await r.text();
+      let data: any = null;
+      try { data = JSON.parse(texte); } catch {}
+      return { status: r.status, data };
+    } catch {
+      return { status: 0, data: null };
+    }
+  }, url, cookies);
+}
+
+/**
+ * Lit le compte connecté puis son profil vu par un visiteur anonyme. Plusieurs sources,
+ * car Reddit ne répond pas partout de la même façon :
+ *  1. www.reddit.com/api/me.json (session)
+ *  2. old.reddit.com/api/me.json (session) dans un onglet à part
+ *  3. le profil /user/<nom>/about.json (session) : âge et karma, sans l'e-mail
+ * Le test du shadowban (profil sans cookies) n'est concluant que sur un 404.
+ */
 async function lireSante(page: Page, username: string): Promise<ReponseSante> {
-  return page.evaluate(async (nom: string) => {
-    const res: { me: any; publicStatus: number; publicSuspendu: boolean } = { me: null, publicStatus: 0, publicSuspendu: false };
+  const profil = `https://www.reddit.com/user/${encodeURIComponent(username)}/about.json?raw_json=1`;
+  const nomDe = (d: any): string | undefined => d?.data?.name ?? d?.name;
+
+  let meStatus = 0;
+  let me: DonneesMe | null = null;
+  const www = await jsonDansPage(page, 'https://www.reddit.com/api/me.json?raw_json=1', true);
+  meStatus = www.status;
+  if (nomDe(www.data)) me = www.data.data ?? www.data;
+
+  if (!me) {
+    const onglet = await page.browser().newPage();
     try {
-      const r = await fetch('https://www.reddit.com/api/me.json?raw_json=1', { credentials: 'include', headers: { Accept: 'application/json' } });
-      if (r.ok) {
-        const j = await r.json();
-        res.me = j?.data ?? j ?? null;
-      }
-    } catch {}
-    try {
-      const r = await fetch(`https://www.reddit.com/user/${encodeURIComponent(nom)}/about.json?raw_json=1`, { credentials: 'omit', headers: { Accept: 'application/json' } });
-      res.publicStatus = r.status;
-      if (r.ok) {
-        const j = await r.json().catch(() => null);
-        res.publicSuspendu = j?.data?.is_suspended === true;
-      }
-    } catch {}
-    return res;
-  }, username);
+      await onglet.goto('https://old.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 25000 });
+      const old = await jsonDansPage(onglet, '/api/me.json?raw_json=1', true);
+      if (old.status) meStatus = old.status;
+      if (nomDe(old.data)) me = old.data.data ?? old.data;
+    } catch {
+      // onglet bloqué : on passe à la source suivante
+    } finally {
+      await onglet.close().catch(() => {});
+    }
+  }
+
+  if (!me) {
+    const p = await jsonDansPage(page, profil, true);
+    if (p.status) meStatus = p.status;
+    const d = p.data?.data;
+    // Profil vu avec la session : même compte que le profil Chrome ? (sinon on ne conclut rien)
+    if (d?.name) me = { name: d.name, created_utc: d.created_utc, link_karma: d.link_karma, comment_karma: d.comment_karma, is_suspended: d.is_suspended };
+  }
+
+  const anonyme = await jsonDansPage(page, profil, false);
+  return {
+    me, meStatus,
+    publicStatus: anonyme.status,
+    publicSuspendu: anonyme.data?.data?.is_suspended === true,
+  };
 }
 
 /**
@@ -86,8 +130,8 @@ export async function verifierSanteCompte(page: Page, accountId: string): Promis
   let r: ReponseSante;
   try {
     r = await lireSante(page, account.username);
-  } catch {
-    return { etat: (account.healthState as BilanSante['etat']) || 'unknown', jeune: false, message: 'Vérification impossible (page en cours de chargement), réessayez.' };
+  } catch (e) {
+    return { etat: (account.healthState as BilanSante['etat']) || 'unknown', jeune: false, message: `Vérification impossible (${String(e).slice(0, 120)}), réessayez.` };
   }
 
   const me = r.me?.name ? r.me : null;
@@ -97,7 +141,8 @@ export async function verifierSanteCompte(page: Page, accountId: string): Promis
     if (me.created_utc) data.redditCreatedAt = new Date(me.created_utc * 1000);
     data.linkKarma = me.link_karma ?? 0;
     data.commentKarma = me.comment_karma ?? 0;
-    data.emailVerified = me.has_verified_email === true;
+    // E-mail inconnu quand seul le profil public a répondu : on garde la dernière valeur connue
+    if (me.has_verified_email !== undefined) data.emailVerified = me.has_verified_email === true;
   }
 
   let etat: BilanSante['etat'];
@@ -113,7 +158,9 @@ export async function verifierSanteCompte(page: Page, accountId: string): Promis
     etat = 'unknown';
     message = autreCompte
       ? `Le profil Chrome est connecté à u/${me!.name}, pas à u/${account.username} : reconnectez le compte.`
-      : 'Session Reddit absente : connectez le compte pour vérifier sa santé.';
+      : r.meStatus === 200 || r.meStatus === 401
+        ? 'Session Reddit absente : connectez le compte (Connexion auto) pour vérifier sa santé.'
+        : `Reddit a refusé la lecture du compte (${r.meStatus ? `HTTP ${r.meStatus}` : 'erreur réseau'}) : réessayez dans quelques minutes.`;
   } else {
     const fusion = { ...account, ...data } as typeof account;
     const jeune = estJeune(fusion, g);
