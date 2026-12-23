@@ -12,9 +12,9 @@ import {
 } from './protection';
 import { DEFAUTS_GARDE_FOUS, ctaSansLien, motsListeNoire, subredditARisque, titresCampagne } from '@/lib/garde-fous';
 import path from 'path';
+import { SCREENSHOTS_DIR } from '@/lib/paths';
 import fs from 'fs';
 
-const SCREENSHOTS_DIR = path.join(process.cwd(), 'public', 'screenshots');
 
 type CampaignStatus = 'running' | 'completed' | 'completed_with_errors' | 'failed';
 

@@ -4,22 +4,22 @@ directories:
   output: out
   buildResources: resources
 files:
-  - dist/**/*
-  - node_modules/**/*
+  - dist/main/**/*
   - package.json
+# Version Web préparée par « npm run build:web » : serveur, outil prisma, schéma
 extraResources:
-  - from: prisma/
-    to: prisma/
+  - from: web-dist/
+    to: web/
+    filter:
+      - "**/*"
 linux:
   target:
     - AppImage
     - deb
   category: Utility
-  icon: resources/icons
 win:
   target:
     - nsis
-  icon: resources/icons/icon.ico
 mac:
   target:
     - dmg

@@ -30,7 +30,7 @@ export async function Sidebar() {
     <aside className="w-64 bg-card border-r flex flex-col h-full shrink-0">
       <div className="p-6 border-b">
         <h1 className="text-lg font-bold text-primary">Reddit Post Assistant</h1>
-        <p className="text-xs text-muted-foreground">Version Web</p>
+        <p className="text-xs text-muted-foreground">{process.env.APP_DATA_DIR ? 'Version Desktop' : 'Version Web'}</p>
       </div>
 
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">

@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import path from 'path';
 import fs from 'fs';
+import { UPLOADS_DIR } from '@/lib/paths';
 
-const UPLOADS_DIR = path.join(process.cwd(), 'uploads', 'campaigns');
 
 export async function POST(req: Request) {
   const session = await auth();

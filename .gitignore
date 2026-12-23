@@ -16,3 +16,5 @@ prisma/migrations/
 public/screenshots/
 uploads/
 PHOTOS FEED/
+.next-desktop/
+web-dist/

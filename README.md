@@ -6,7 +6,7 @@ Outil de gestion et d'automatisation de campagnes de publication Reddit, disponi
 
 | Plateforme | Stack | Description |
 |---|---|---|
-| [**Desktop**](Desktop/) | Electron + React 18 + Vite + Puppeteer | Application de bureau autonome avec profils Chrome isolés par compte |
+| [**Desktop**](Desktop/) | Electron (embarque la version Web) | Application de bureau : la version Web lancée en local, base SQLite locale, connexion automatique |
 | [**Web**](Web/) | Next.js 15 + React 19 + Prisma + Puppeteer | Application web multi-utilisateurs avec authentification et rôles |
 
 Chaque plateforme dispose de son propre README avec les instructions d'installation, la structure du projet et la documentation complète :

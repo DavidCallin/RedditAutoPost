@@ -2,13 +2,14 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 import { prisma } from '@/lib/db';
+import { UPLOADS_DIR } from '@/lib/paths';
 
 /**
  * Bibliothèque de photos sur le serveur : un dossier (paramètre media.libraryDir, ~/photos
  * par défaut) dont on peut parcourir les sous-dossiers et choisir une image à publier.
  */
 
-export const UPLOADS_DIR = path.join(process.cwd(), 'uploads', 'campaigns');
+export { UPLOADS_DIR };
 export const DOSSIER_PHOTOS_DEFAUT = '~/photos';
 
 const EXTENSIONS: Record<string, string> = {

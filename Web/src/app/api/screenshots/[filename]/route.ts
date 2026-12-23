@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
+import { SCREENSHOTS_DIR } from '@/lib/paths';
 
-const SCREENSHOTS_DIR = path.join(process.cwd(), 'public', 'screenshots');
 
 export async function GET(_req: Request, { params }: { params: Promise<{ filename: string }> }) {
   const { filename } = await params;
