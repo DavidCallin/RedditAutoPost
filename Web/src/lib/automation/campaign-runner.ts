@@ -1327,6 +1327,15 @@ export async function runCampaign(campaignId: string, userId: string): Promise<v
     if (campaign.subreddits.length === 0) throw new Error('Aucun subreddit sélectionné');
 
     await prisma.campaign.update({ where: { id: campaignId }, data: { status: 'running' } });
+    await prisma.executionLog.create({
+      data: {
+        campaignId,
+        userId,
+        level: 'info',
+        event: 'campaign:start',
+        message: `Campagne lancée avec u/${campaign.account.username} sur ${campaign.subreddits.length} subreddit${campaign.subreddits.length > 1 ? 's' : ''}`,
+      },
+    });
 
     let post = await prisma.post.findFirst({ where: { campaignId } });
     if (!post) {

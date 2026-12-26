@@ -72,6 +72,7 @@ model RedditAccount {
   campaigns    Campaign[]
   posts        Post[]
   publications Publication[]
+  comments     RedditComment[]
 
   @@unique([username, userId])
   @@map("reddit_accounts")
@@ -356,4 +357,28 @@ model CommentTarget {
   @@unique([userId, postId])
   @@index([userId, updatedAt])
   @@map("comment_targets")
+}
+
+// ─── Commentaires du compte ─────────────────────────────
+// Commentaires écrits avec un compte Reddit (par la personne elle-même ou le CTA posté par l'app),
+// relus sur Reddit pour l'historique d'activité.
+model RedditComment {
+  id         String        @id @default(cuid())
+  accountId  String
+  account    RedditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  redditId   String // identifiant Reddit du commentaire (sans « t1_ »)
+  postId     String // identifiant Reddit du post (sans « t3_ »)
+  subreddit  String
+  postTitle  String        @default("")
+  permalink  String
+  body       String        @default("") // début du texte
+  score      Int           @default(0)
+  state      String        @default("live") // live, removed, deleted
+  postedAt   DateTime
+  importedAt DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([accountId, redditId])
+  @@index([postedAt])
+  @@map("reddit_comments")
 }
